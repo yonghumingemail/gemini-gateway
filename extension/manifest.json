@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Gateway Panel",
+  "version": "1.5.0",
+  "description": "在 gemini.google.com 注入本地 MCP 网关状态面板,支持一键启动/停止与 OAuth 免填口令。",
+  "icons": {
+    "128": "icon128.png"
+  },
+  "permissions": ["nativeMessaging", "storage", "cookies", "alarms"],
+  "host_permissions": [
+    "http://127.0.0.1:8787/*",
+    "http://127.0.0.1:8788/*",
+    "https://*.ts.net/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://gemini.google.com/*"
+      ],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

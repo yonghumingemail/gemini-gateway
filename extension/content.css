@@ -1,0 +1,10 @@
+/* Light DOM 只负责宿主定位；面板内部样式由 content.js 的 SHADOW_STYLES 管理。 */
+#gw-panel-host {
+  all: initial;
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 2147483000; /* 必须高于页面自身的浮层/弹窗 */
+  display: block;
+  contain: layout style;
+}

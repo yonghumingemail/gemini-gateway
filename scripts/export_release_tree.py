@@ -101,6 +101,11 @@ ALLOWED_EXACT_PATHS = frozenset({
     "gw_core/build.rs",
     "gw_core/pyproject.toml",
     "gw_core/shared_rules.json",
+    "native-host/com.gemini_gateway.host.json.example",
+    "native-host/gw_host_rs/Cargo.lock",
+    "native-host/gw_host_rs/Cargo.toml",
+    "native-host/rebuild.ps1",
+    "native-host/register.ps1",
     "projects.example.json",
     "requirements.in",
     "requirements.txt",
@@ -111,7 +116,9 @@ ALLOWED_PREFIX_SUFFIXES: tuple[tuple[str, frozenset[str]], ...] = (
     (".github/workflows/", frozenset({".yml", ".yaml"})),
     ("admin/", frozenset({".py"})),
     ("admin_static/", frozenset({".html", ".js", ".css", ".svg", ".png", ".json"})),
+    ("extension/", frozenset({".js", ".css", ".json", ".png", ".md"})),
     ("gw_core/src/", frozenset({".rs"})),
+    ("native-host/gw_host_rs/src/", frozenset({".rs"})),
     ("skills/", frozenset({".md", ".json", ".yaml", ".yml", ".txt"})),
     ("tests/", frozenset({".py", ".js", ".mjs", ".json", ".md", ".txt"})),
     ("v3_index/", frozenset({".py"})),
@@ -126,13 +133,7 @@ PRIVATE_ONLY_MODULES = {
     "test_tool_latency_report": "Exercises the private analyze_tool_calls report",
     "test_wave1_benchmark_tools": "Exercises the private benchmark and analysis scripts",
     "test_runtime_sync": "依赖私有脚本 scripts/sync_to_runtime.py（未随公开树导出）",
-    "test_extension_cockpit_tasks": "依赖私有扩展目录 extension/",
-    "test_extension_e1_v2": "依赖私有扩展目录 extension/",
-    "test_wave1_extension_origin": "依赖私有扩展目录 extension/",
-    "test_wave3_extension": "依赖私有扩展目录 extension/",
-    "test_wave3_native_host_rust": "依赖私有二进制 native-host/gw_host.exe",
-    "test_wave4_extension_sse": "依赖私有扩展目录 extension/",
-    "test_wave_opt_extension": "依赖私有扩展目录 extension/",
+    "test_wave3_native_host_rust": "依赖预编译二进制 native-host/gw_host.exe（源码公开，二进制不随源码树分发）",
 }
 
 # 强制禁止清单（双重保险：白名单之外 + 显式黑名单硬阻断）
@@ -153,8 +154,6 @@ FORBIDDEN_EXACT_PATHS = frozenset({
     "scripts/sync-to-runtime.py",
     "scripts/sync_to_runtime.py",
     *(f"tests/{name}.py" for name in PRIVATE_ONLY_MODULES),
-    "tests/test_auto_reload_extension.js",
-    "tests/test_project_panel_extension.js",
 })
 
 FORBIDDEN_DIR_PREFIXES = (
@@ -170,8 +169,7 @@ FORBIDDEN_DIR_PREFIXES = (
     "data-gpt",
     "docs/baselines",
     "gw_core/target",
-    "extension",
-    "native-host",
+    "native-host/gw_host_rs/target",
     "runtime",
     "teams",
     "venv",

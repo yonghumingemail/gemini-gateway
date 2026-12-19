@@ -9,7 +9,7 @@
 - **Harness 端 0 额外订阅额度消耗**：直接复用你已有的网页端与客户端会话，一个 Windows 进程提供两个 MCP 通道（`/mcp`、`/gpt/mcp`），文件写入、命令执行与任务派发均按项目粒度按需授权。
 - **内置多端协作与任务编排**：自带多端团队工作流（`dual-team` / `gemini-team`）、**ChatGPT / Dot 跨端审查与派发**及**本机 CLI 工具任务派发**（支持多模型扇出与同写域互斥保护），可自由组合网页端主控、Dot 与本地 CLI 工具协同推进复杂开发任务。
 - **AWS Quick + Opus 5.5（`smart` 档位）联动**：AWS Quick 接入本网关后，可直接调用 **Opus 5.5（`smart` 档位）** 读写本机项目代码；AWS Quick 账号注册即赠 **10 小时使用额度**（按实际使用时长扣减，非注册后限时 10 小时，具体以官方最新政策为准），可低成本体验高质量的本地代码协作。
-- **开箱即用**：**Windows x64 是一级支持平台**；开源版通过标准远程 MCP 协议与本机回环管理台（`127.0.0.1:8788/admin`）工作，不需要浏览器扩展或 Native Host。
+- **开箱即用（含可选浏览器扩展）**：**Windows x64 是一级支持平台**；核心网关通过标准远程 MCP 协议与本机回环管理台（`127.0.0.1:8788/admin`）即可独立工作，无需强制安装扩展；如需在 Gemini 网页端内嵌状态胶囊、一键启停与免填口令，也可选装本仓附带的开源浏览器扩展与 Rust Native Host（见 [extension/README.md](extension/README.md)）。
 
 这是独立的社区项目，非 Google、OpenAI、AWS 或 Model Context Protocol（MCP）项目的官方产品，未获上述各方背书。Google Gemini、OpenAI ChatGPT、AWS Quick 等名称和商标归各自权利人所有；MCP 指本项目使用的协议。
 

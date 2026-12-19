@@ -1,0 +1,9 @@
+{
+  "name": "com.gemini_gateway.host",
+  "description": "Gemini Gateway launcher",
+  "path": "__GW_HOST_EXE__",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://REPLACE_WITH_EXTENSION_ID/"
+  ]
+}

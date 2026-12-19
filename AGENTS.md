@@ -19,7 +19,7 @@
 
 公开源码统一用 `.\.venv\Scripts\python.exe -B scripts/run_public_tests.py -v`；用 `--pattern` 可按文件名筛选。完整开发仓另有带扩展印记的全量检查，不随公开源码分发：全量通过即使带 `-NoRestart` 也可能刷新扩展。通过网关自身的 MCP 执行时不要请求重启，以免断开当前连接；完整仓的印记更新不证明浏览器已加载新版。
 
-其他模块与命令查 `README.md`，前端交互边界查 `docs/DEV_QUALITY_GATE.md`。仅完整开发仓提供扩展安装说明（extension/README.md）。
+其他模块与命令查 `README.md`，前端交互边界查 `docs/DEV_QUALITY_GATE.md`，可选浏览器扩展与本机宿主安装说明见 [extension/README.md](extension/README.md)。
 
 ## 开发仓部署
 

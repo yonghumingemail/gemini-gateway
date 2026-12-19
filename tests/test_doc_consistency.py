@@ -93,7 +93,7 @@ class DocConsistencyTest(unittest.TestCase):
             self.assertRegex(text, r"联网|[Ii]nternet")
             self.assertRegex(text, r"缓存|cache")
             for unsupported in ("全新离线安装", "完全离线安装", "Guides offline installation",
-                                "extension/README.md", ":8787/admin", "Gateway Panel"):
+                                ":8787/admin"):
                 self.assertNotIn(unsupported, text)
 
     def test_mcp_catalog_and_live_instructions(self) -> None:
@@ -212,7 +212,7 @@ class DocConsistencyTest(unittest.TestCase):
             if doc == extension_doc:
                 self.assertIn(ROOT / "extension/manifest.json", targets)
             if doc == ROOT / "AGENTS.md":
-                self.assertRegex(text, r"仅完整开发仓[^。\n]*extension/README\.md")
+                self.assertIn("extension/README.md", text)
             if doc in workflow_docs:
                 # 公开工作流文档面向外部客户端，不得残留已清理的内部开发术语与临时交接路径。
                 for forbidden in ("轨道 D", "runs/LATEST_HANDOFF.md"):

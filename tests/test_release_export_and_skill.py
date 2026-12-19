@@ -108,8 +108,8 @@ class ReleaseExportAndAuditTests(unittest.TestCase):
             "scratch.py", "check.bat", "check.ps1", "switch.ps1", "scripts/new_util.py",
             "scripts/benchmark_v3.py", "scripts/benchmark_phase3_proof.py", "scripts/stage1_report.py",
             "scripts/analyze_tool_calls.py", "scripts/audit_rust_worktree.ps1",
-            "tests/test_project_panel_extension.js", "tests/test_auto_reload_extension.js",
             "native-host/com.gemini_gateway.host.json",
+            "native-host/gw_host.exe",
             *(f"tests/{name}.py" for name in exporter.PRIVATE_ONLY_MODULES),
         ):
             with self.subTest(rel=rel):
@@ -281,6 +281,8 @@ class ReleaseExportAndAuditTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIsNotNone(exporter.forbidden_reason(f"tests/fixtures/{name}"))
         for path in ("extension/manifest.json", "native-host/register.ps1", "native-host/gw_host_rs/src/main.rs"):
+            self.assertTrue(exporter.is_whitelisted(path))
+        for path in ("native-host/gw_host.exe", "native-host/com.gemini_gateway.host.json", "native-host/gw_host_rs/target/release/gw_host.exe"):
             self.assertFalse(exporter.is_whitelisted(path))
 
     def test_shared_sensitive_paths_apply_at_every_depth(self):
