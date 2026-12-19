@@ -6,6 +6,10 @@ import os
 import re
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from tests.helpers.node_vm_harness import ADMIN_STATIC_DIR
 
 ROOT = Path(__file__).resolve().parent.parent
 _SKIP_DIRS = frozenset({
@@ -526,6 +530,106 @@ class TestArchitectureGuards(unittest.TestCase):
         check_ps1_text = (ROOT / "check.ps1").read_text(encoding="utf-8-sig")
         missing_in_check = [_rel(p) for p in ps_files if f'"{_rel(p)}"' not in check_ps1_text]
         self.assertEqual(missing_in_check, [], f"以下 *.ps1 未纳入 check.ps1 [3/4] AST 校验清单: {missing_in_check}")
+
+
+def _task_updates(source: str):
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for child in ast.walk(node):
+            if isinstance(child, ast.Constant) and isinstance(child.value, str):
+                sql = re.sub(r'["\x60\[\]]', '', child.value.lower())
+                if re.search(r"\bupdate\s+agent_tasks\b", sql):
+                    yield node.name, " ".join(sql.split())
+
+
+class TestWaveOptAdminJs(unittest.TestCase):
+    """合并自原 tests/test_wave_opt_admin_js.py：旧版单体 JS 下线门禁。"""
+
+    def test_legacy_monolith_absent(self) -> None:
+        for legacy_name in ("common.js", "app.js", "tasks.js", "monitor.js", "cli_modal.js"):
+            self.assertFalse((ADMIN_STATIC_DIR / legacy_name).exists(), f"旧单体文件不应存在: {legacy_name}")
+
+
+class TestDependencyHygiene(unittest.TestCase):
+    """合并自原 tests/test_wave3_deps.py：依赖净化与锁定验证。"""
+
+    def test_requirements_in_and_txt_clean_and_pinned(self) -> None:
+        req_in = (ROOT / "requirements.in").read_text(encoding="utf-8")
+        req_txt = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+
+        in_pkgs = [
+            line.strip().lower()
+            for line in req_in.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        self.assertFalse(any(p.startswith("fastapi") for p in in_pkgs), f"fastapi still in requirements.in: {in_pkgs}")
+        self.assertTrue(any(p.startswith("watchfiles") for p in in_pkgs), "watchfiles missing from requirements.in")
+
+        txt_lower = req_txt.lower()
+        self.assertNotIn("pyinstaller", txt_lower)
+        self.assertRegex(req_txt, re.compile(r"(?mi)^watchfiles==[^\s]+"))
+
+
+class TestAgentTaskWriteGuards(unittest.TestCase):
+    """合并自原 tests/test_agent_task_write_guards.py：agent_tasks 单行写请求作用域与版本校验。"""
+
+    def test_all_single_row_updates_are_request_scoped_and_versioned(self) -> None:
+        seen = set()
+        for filename in ("v3_state/db.py", "agent_dispatch.py", "admin/routes_tasks.py", "jobs.py"):
+            for name, sql in _task_updates((ROOT / filename).read_text(encoding="utf-8-sig")):
+                with self.subTest(filename=filename, method=name):
+                    self.assertEqual(filename, "v3_state/db.py")
+                    self.assertNotRegex(sql, r"\bwhere\b.*\btask_id\s*=")
+                    self.assertIn("revision = revision + 1", sql)
+                    if name in {"mark_orphans_on_boot", "mark_orphaned_agent_tasks"}:
+                        self.assertIn("where boot_epoch", sql)
+                        continue
+                    self.assertIn("where client_request_id = ? and revision = ?", sql)
+                    seen.add(name)
+        self.assertTrue({"start_task", "finalize_task", "transition_review",
+                         "backfill_orphan_bundle"}.issubset(seen))
+
+
+class TestSingleEntry(unittest.TestCase):
+    """合并自原 tests/test_single_entry.py：单入口监听器与原生模块无公网数据面门禁。"""
+
+    def test_one_asgi_listener_even_with_retired_environment_switch(self) -> None:
+        import main_v3
+
+        cfg = SimpleNamespace(host="127.0.0.1", port=8787, data_dir=None)
+        app = SimpleNamespace(state=SimpleNamespace())
+        with (
+            patch.dict(os.environ, {"GATEWAY_AXUM_DATAPLANE": "1"}),
+            patch.object(main_v3, "_acquire_single_instance_mutex", return_value=None),
+            patch.object(main_v3, "startup_native_status", return_value="rust_native"),
+            patch.object(main_v3, "load_v3_configs", return_value=(cfg, cfg)),
+            patch.object(main_v3, "build_v3_host_app", return_value=app) as build,
+            patch.object(main_v3.gw_logging, "quiet_mcp_loggers"),
+            patch.object(main_v3.uvicorn, "Config") as config,
+            patch.object(main_v3.uvicorn, "Server") as server,
+        ):
+            main_v3.main([])
+        build.assert_called_once_with(cfg, cfg)
+        config.assert_called_once()
+        self.assertIs(config.call_args.args[0], app)
+        self.assertEqual((config.call_args.kwargs["host"], config.call_args.kwargs["port"]),
+                         ("127.0.0.1", 8787))
+        server.assert_called_once_with(config.return_value)
+        server.return_value.run.assert_called_once_with()
+        self.assertEqual(app.state.native_status, "rust_native")
+        self.assertFalse(hasattr(app.state, "axum_bridge"))
+        self.assertFalse(hasattr(app.state, "stop_axum_sync"))
+
+    def test_native_module_has_no_public_network_plane(self) -> None:
+        import gw_core
+
+        forbidden = {"start_axum_dataplane", "stop_axum_dataplane", "axum_sync_tokens",
+                     "axum_sync_projects", "axum_drain_telemetry", "axum_dataplane_stats"}
+        self.assertFalse(forbidden.intersection(dir(gw_core)))
+        self.assertTrue(callable(getattr(gw_core, "git_recent_log_fast", None)))
+        self.assertFalse((ROOT / "axum_bridge.py").exists())
+        self.assertFalse((ROOT / "gw_core" / "src" / "axum_dataplane.rs").exists())
 
 
 if __name__ == "__main__":

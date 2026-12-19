@@ -1,4 +1,5 @@
-﻿[CmdletBinding()]
+﻿# 仅用于手动交互式启动已安装副本；浏览器扩展模式下由 Rust 宿主直拉。
+[CmdletBinding()]
 param(
     [Alias('project-dir')][string]$ProjectDir,
     [switch]$SkipFunnel

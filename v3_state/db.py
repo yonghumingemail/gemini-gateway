@@ -1401,8 +1401,16 @@ class StateDB:
         """
 
         with self._read_conn() as conn:
-            group_rows = conn.execute(group_sql, params).fetchall()
-            pct_rows = conn.execute(pct_sql, params).fetchall() if group_rows else []
+            # 同一只读事务内钉住快照，确保总量聚合与分位数口径一致
+            conn.execute("BEGIN")
+            try:
+                group_rows = conn.execute(group_sql, params).fetchall()
+                pct_rows = conn.execute(pct_sql, params).fetchall() if group_rows else []
+                conn.execute("COMMIT")
+            except BaseException:
+                if conn.in_transaction:
+                    conn.execute("ROLLBACK")
+                raise
 
         all_e2e: list[float] = []
         per_tool_e2e: dict[str, list[float]] = {}

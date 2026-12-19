@@ -123,7 +123,7 @@ export function createTaskList(options = {}) {
   let loadSeq = 0;
   let activeAbort = null;
   let destroyed = false;
-  let pendingFreezeFlush = false;
+  let pendingFreezeTasks = null;
 
   const searchInput = el("input", {
     type: "search",
@@ -286,34 +286,38 @@ export function createTaskList(options = {}) {
     setChildren(listBodyEl, nodes);
   }
 
-  function applyTasksWithFreeze(nextTasks) {
-    const apply = () => {
-      if (destroyed) return;
-      tasks = Array.isArray(nextTasks) ? [...nextTasks] : [];
-      pendingFreezeFlush = false;
-      if (selectedId) {
-        const updated = tasks.find(isSelectedRow);
-        if (updated) {
-          const next = terminalPresentation(updated);
-          // Only a known, unchanged terminal row can reuse the selected detail.
-          // Running tasks may have new workflow steps without a new task revision.
-          if (next === null || next !== lastSelectedTerminal) emitSelect(updated);
-        }
+  function flushTasksSnapshot(snapshot) {
+    if (destroyed) return;
+    tasks = snapshot;
+    if (selectedId) {
+      const updated = tasks.find(isSelectedRow);
+      if (updated) {
+        const next = terminalPresentation(updated);
+        // Only a known, unchanged terminal row can reuse the selected detail.
+        // Running tasks may have new workflow steps without a new task revision.
+        if (next === null || next !== lastSelectedTerminal) emitSelect(updated);
       }
-      renderList();
-    };
+    }
+    renderList();
+  }
 
+  function applyTasksWithFreeze(nextTasks) {
+    const snapshot = Array.isArray(nextTasks) ? [...nextTasks] : [];
     if (freezeManager && freezeManager.isFrozen().frozen) {
-      if (!pendingFreezeFlush) {
-        pendingFreezeFlush = true;
-        freezeManager.enqueue(apply);
-      } else {
-        // 已有暂存回调时直接更新内存引用待解冻后刷新
-        tasks = Array.isArray(nextTasks) ? [...nextTasks] : [];
+      // 冻结期间用单一变量覆盖待应用快照，解冻时仅消费最新一帧
+      const shouldEnqueue = pendingFreezeTasks === null;
+      pendingFreezeTasks = snapshot;
+      if (shouldEnqueue) {
+        freezeManager.enqueue(() => {
+          const latest = pendingFreezeTasks;
+          pendingFreezeTasks = null;
+          if (latest !== null) flushTasksSnapshot(latest);
+        });
       }
       return;
     }
-    apply();
+    pendingFreezeTasks = null;
+    flushTasksSnapshot(snapshot);
   }
 
   async function ensureDeepLinkTask(taskId, signal) {
@@ -509,6 +513,7 @@ export function createTaskList(options = {}) {
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    pendingFreezeTasks = null;
     if (activeAbort) {
       activeAbort.abort();
       activeAbort = null;

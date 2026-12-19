@@ -582,6 +582,47 @@ class TestP1ClearanceRegressions(unittest.TestCase):
             self.assertTrue(cfg_a2.allow_write)
             self.assertFalse(cfg_b2.allow_write)
 
+    def test_14_load_or_create_password_preserves_existing_file_on_errors(self) -> None:
+        """P1-6: 已有 credentials.json 遇瞬时 OSError/解码/JSON 损坏/缺字段时不得静默覆盖重置口令。"""
+        with tempfile.TemporaryDirectory() as td:
+            data_dir = Path(td)
+            cred_path = data_dir / "credentials.json"
+            original = json.dumps({"login_password": "stable-password-123"})
+            cred_path.write_text(original, encoding="utf-8")
+
+            err = io.StringIO()
+            with (
+                mock.patch.object(Path, "read_text", side_effect=PermissionError("temporarily locked")),
+                contextlib.redirect_stderr(err),
+                self.assertRaises(PermissionError),
+            ):
+                _load_or_create_password(data_dir)
+            self.assertEqual(cred_path.read_text(encoding="utf-8"), original)
+
+            err = io.StringIO()
+            with (
+                mock.patch.object(
+                    Path, "read_text",
+                    side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte"),
+                ),
+                contextlib.redirect_stderr(err),
+                self.assertRaises(UnicodeDecodeError),
+            ):
+                _load_or_create_password(data_dir)
+            self.assertEqual(cred_path.read_text(encoding="utf-8"), original)
+
+            cred_path.write_text("{corrupt-json", encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(json.JSONDecodeError):
+                _load_or_create_password(data_dir)
+            self.assertEqual(cred_path.read_text(encoding="utf-8"), "{corrupt-json")
+
+            cred_path.write_text("{}", encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(ValueError):
+                _load_or_create_password(data_dir)
+            self.assertEqual(cred_path.read_text(encoding="utf-8"), "{}")
+
 
 if __name__ == "__main__":
     unittest.main()

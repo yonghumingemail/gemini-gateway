@@ -88,7 +88,7 @@ class TestAdminV2F1Tasks(unittest.TestCase):
             assert.strictEqual(env.document.querySelector('[data-testid="task-item-task_00"]'), null);
             await env.getByTestId("tasks-filter-all").trigger("click");
 
-            // FreezeManager 冻结期间，store.tasks 推送应被暂存，解冻后才刷新 DOM
+            // FreezeManager 冻结期间，多次推送 A、B 后解冻应应用最新快照 B 而非旧快照 A
             freezeManager.lock("manual");
             store._applyEnvelope({
               v: 1,
@@ -100,13 +100,29 @@ class TestAdminV2F1Tasks(unittest.TestCase):
               op: "snapshot",
               data: {
                 tasks: [
-                  { task_id: "task_frozen_new", title: "Frozen New Task", state: "running", channel: "gemini" },
+                  { task_id: "task_frozen_a", title: "Frozen Snapshot A", state: "running", channel: "gemini" },
                 ],
               },
             });
-            assert.strictEqual(env.document.querySelector('[data-testid="task-item-task_frozen_new"]'), null);
+            store._applyEnvelope({
+              v: 1,
+              channel: "gemini",
+              epoch: 1,
+              seq: 2,
+              ts: 1765000001,
+              topic: "tasks",
+              op: "snapshot",
+              data: {
+                tasks: [
+                  { task_id: "task_frozen_b", title: "Frozen Snapshot B", state: "running", channel: "gemini" },
+                ],
+              },
+            });
+            assert.strictEqual(env.document.querySelector('[data-testid="task-item-task_frozen_a"]'), null);
+            assert.strictEqual(env.document.querySelector('[data-testid="task-item-task_frozen_b"]'), null);
             freezeManager.unlock("manual");
-            assert.ok(env.getByTestId("task-item-task_frozen_new"));
+            assert.strictEqual(env.document.querySelector('[data-testid="task-item-task_frozen_a"]'), null);
+            assert.ok(env.getByTestId("task-item-task_frozen_b"));
 
             view.destroy();
             freezeManager.destroy();
@@ -137,6 +153,34 @@ class TestAdminV2F1Tasks(unittest.TestCase):
             assert.strictEqual(parsed[0].displayPath, "admin_static/common.js");
             assert.strictEqual(parsed[0].additions, 1);
             assert.strictEqual(parsed[0].deletions, 1);
+
+            // hunk 正文内删除 `-- ` SQL 注释与新增 `++ ` 行不得被误判为文件头，hunk 结束后仍能解析下一文件头
+            const sqlDiff = [
+              "diff --git a/schema.sql b/schema.sql",
+              "--- a/schema.sql",
+              "+++ b/schema.sql",
+              "@@ -1,3 +1,3 @@",
+              " SELECT 1;",
+              "--- old comment",
+              "+++ new comment",
+              " SELECT 2;",
+              "--- a/next.sql",
+              "+++ b/next.sql",
+              "@@ -1,1 +1,1 @@",
+              "-SELECT 3;",
+              "+SELECT 4;",
+            ].join("\\n");
+            const sqlParsed = parseUnifiedDiff(sqlDiff);
+            assert.strictEqual(sqlParsed.length, 1);
+            assert.strictEqual(sqlParsed[0].oldPath, "next.sql");
+            assert.strictEqual(sqlParsed[0].displayPath, "next.sql");
+            assert.strictEqual(sqlParsed[0].hunks.length, 2);
+            assert.strictEqual(sqlParsed[0].hunks[0].lines[1].type, "del");
+            assert.strictEqual(sqlParsed[0].hunks[0].lines[1].text, "-- old comment");
+            assert.strictEqual(sqlParsed[0].hunks[0].lines[2].type, "add");
+            assert.strictEqual(sqlParsed[0].hunks[0].lines[2].text, "++ new comment");
+            assert.strictEqual(sqlParsed[0].additions, 2);
+            assert.strictEqual(sqlParsed[0].deletions, 2);
 
             const container = env.document.createElement("div");
             env.body.appendChild(container);
@@ -801,4 +845,92 @@ class TestAdminV2F1Tasks(unittest.TestCase):
                     },
                 }
             },
+        )
+
+    def test_dispatch_modal_rejects_truncated_json_and_missing_receipt(self) -> None:
+        """派发 POST 返回 2xx 截断 JSON 或缺少 task_id/task_ids 时，不得弹绿色成功 toast。"""
+        run_esm_vm(
+            """
+            import { openDispatchModal } from "./features/tasks/dispatch_modal.js";
+            const env = globalThis.__ESM_ENV__;
+            const assert = globalThis.__ESM_ASSERT__;
+
+            const modes = ["truncated", "missing_receipt", "empty_multi"];
+            for (const mode of modes) {
+              const events = [];
+              let dispatched = 0;
+              const toast = {
+                success: (m) => events.push({ level: "success", msg: m }),
+                warn: (m) => events.push({ level: "warn", msg: m }),
+                error: (m) => events.push({ level: "error", msg: m }),
+              };
+              const baseFetch = env.createMockFetch({
+                fetchRoutes: {
+                  "/admin/api/tasks/presets": {
+                    status: 200,
+                    body: {
+                      ok: true,
+                      enable_dispatch: true,
+                      exec_armed: true,
+                      agent_presets: { agy: { exe: "agy.cmd" } },
+                      projects: [{ name: "demo-app", is_primary: true, writable: true }],
+                    },
+                  },
+                  "/admin/api/cli_presets/models": {
+                    status: 200,
+                    body: { ok: true, preset: "agy", default_model: "m1", models: ["m1"] },
+                  },
+                },
+              });
+              globalThis.fetch = async (url, opts) => {
+                if (url.includes("/admin/api/tasks?channel=") && opts && opts.method === "POST") {
+                  if (mode === "truncated") {
+                    return {
+                      status: 200,
+                      ok: true,
+                      async json() { throw new SyntaxError("Unexpected end of JSON input"); },
+                    };
+                  }
+                  if (mode === "empty_multi") {
+                    return {
+                      status: 200,
+                      ok: true,
+                      async json() { return { ok: true, multi_model: true, task_ids: [] }; },
+                    };
+                  }
+                  return {
+                    status: 200,
+                    ok: true,
+                    async json() { return { ok: true }; },
+                  };
+                }
+                return baseFetch(url, opts);
+              };
+
+              const modalPromise = openDispatchModal({
+                channel: "gemini",
+                toast,
+                onDispatched: () => { dispatched += 1; },
+              });
+              await env.flushMicrotasks();
+              await env.flushMicrotasks();
+
+              env.getByTestId("dispatch-prompt-input").value = "Run check";
+              await env.getByTestId("modal-confirm").trigger("click");
+              await env.flushMicrotasks();
+
+              const errText = env.getByTestId("dispatch-error-banner").textContent;
+              assert.ok(errText.includes("结果未知，请刷新任务列表核实"), `${mode}: ${errText}`);
+              assert.strictEqual(dispatched, 0, `${mode}: should not invoke onDispatched`);
+              assert.strictEqual(events.filter((e) => e.level === "success").length, 0, `${mode}: no success toast`);
+              assert.strictEqual(events.filter((e) => e.level === "warn").length, 1, `${mode}: warn toast shown`);
+
+              await env.getByTestId("modal-cancel").trigger("click");
+              await modalPromise;
+            }
+
+            env.assertNoLeaks();
+            """,
+            base_dir=V2_DIR,
+            test_as_module=True,
         )

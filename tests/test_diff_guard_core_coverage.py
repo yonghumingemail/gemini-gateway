@@ -95,11 +95,6 @@ class TestDiffGuardCoreCoverage(unittest.TestCase):
             self.assertEqual(mock_sleep.call_count, expected_retries)
             self.assertEqual(list(Path(td).glob("*.tmp")), [])
 
-    # 4. exec_guard.py:427 — _check_git_dangerous_subcommand returns None when idx >= len(tokens)
-    def test_exec_guard_git_no_subcommand_returns_none(self) -> None:
-        self.assertIsNone(exec_guard._check_git_dangerous_subcommand("git", "git --no-pager -C repo"))
-        self.assertIsNone(exec_guard._check_git_dangerous_subcommand("git", "git --"))
-
     # 5a. fs_backup.py:846 — undo move catches PathEscapeError inside lock re-validation
     def test_fs_backup_undo_move_path_escape_inside_lock(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -260,9 +260,13 @@ async function authorizeIdleShutdown(target, fresh) {
   return flight === autoRestartState ? finish("failed", "本次更新未获确认") : skipped;
 }
 
-async function executeAutoRestart() {
+async function executeAutoRestart({ manualRetry = false } = {}) {
   const target = autoRestartState;
-  if (target.updateId && !["waiting_idle", "countdown"].includes(target.status)) {
+  // 自动调用绝不在 failed/error 态重发（避免丢失/被拒响应后盲目重试）；仅用户手动点击“重试”放行
+  const allowedStatuses = manualRetry
+    ? ["waiting_idle", "countdown", "failed", "error"]
+    : ["waiting_idle", "countdown"];
+  if (target.updateId && !allowedStatuses.includes(target.status)) {
     return { ok: false, skipped: true };
   }
   clearAutoRestartTimers();
@@ -1312,7 +1316,7 @@ const messageRoutes = new Map([
   ["cancel_auto_restart", () => cancelAutoRestart()],
   ["trigger_auto_restart_now", () => {
     autoRestartLastAttemptAt = 0;
-    return executeAutoRestart();
+    return executeAutoRestart({ manualRetry: true });
   }],
   ["login", (_, ch) => handleLogin(ch)],
   ["cockpit_state", (_, ch) => handleCockpitState(ch)],

@@ -199,9 +199,14 @@ def detect_agy_zero_exit_timeout(raw_log_text: str) -> bool:
             except (json.JSONDecodeError, TypeError, ValueError):
                 obj = None
             if isinstance(obj, dict):
-                st = str(obj.get("status") or "").strip().upper()
-                fr = str(obj.get("finished_reason") or "").strip().lower()
-                if st == "ERROR" and fr in ("print_timeout", "deadline_exceeded", "timeout"):
+                res = obj.get("result") if isinstance(obj.get("result"), dict) else obj
+                st = str(res.get("status") or obj.get("status") or "").strip().upper()
+                fr = str(res.get("finished_reason") or obj.get("finished_reason") or "").strip().lower()
+                if st in ("ERROR", "FAILED", "TIMEOUT") and fr in (
+                    "print_timeout", "deadline_exceeded", "timeout", "idle_timeout",
+                ):
+                    return True
+                if fr in ("print_timeout", "deadline_exceeded", "idle_timeout"):
                     return True
     # 二级锚定判定：仅在最后 10 个非空行做行首锚定匹配，天然排除 diff 前缀(+/-)与缩进代码
     for line in reversed(non_empty[-10:]):
@@ -451,7 +456,13 @@ class AgentStreamMonitor:
                     self._review_structured_summary = obj
                 # 任何合法 JSON 对象帧均不穿透至非 JSON 裸行正则，避免 Codex/Claude/Qodercli
                 # 正常流式 JSON 帧文本中的 403/401/AuthenticationError 等字样误触 fatal_cli_error
-                if "event" in obj or "status" in obj or "step_update" in obj:
+                if (
+                    "event" in obj
+                    or "status" in obj
+                    or "step_update" in obj
+                    or obj.get("is_error") is True
+                    or str(obj.get("type") or "").strip().lower() == "result"
+                ):
                     self._process_json_event_locked(obj, ts)
                 elif not self._is_stream_json and self._phase == "startup":
                     self._phase = "between_steps"
@@ -563,15 +574,25 @@ class AgentStreamMonitor:
 
         _terminal_status_enum = ("SUCCESS", "ERROR", "FAILED", "OK", "COMPLETED", "CANCELLED", "TIMEOUT")
         _terminal_hint_keys = ("finished_reason", "result", "response", "session_id", "stats", "usage", "duration_ms", "total_cost_usd")
+        obj_type = str(obj.get("type") or "").strip().lower()
+        res_probe = obj.get("result") if isinstance(obj.get("result"), dict) else obj
         is_implicit_result = False
         if not ev and "status" in obj:
-            res_probe = obj.get("result") if isinstance(obj.get("result"), dict) else obj
             raw_st = str(res_probe.get("status") or obj.get("status") or "").strip().upper()
             has_hint = any(k in obj for k in _terminal_hint_keys)
             if raw_st in _terminal_status_enum and (self._is_stream_json or has_hint):
                 is_implicit_result = True
             elif not self._is_stream_json and self._phase == "startup":
                 self._phase = "between_steps"
+        if (
+            not ev
+            and obj_type != "tool_result"
+            and (obj_type == "result" or (
+                (res_probe.get("is_error") is True or obj.get("is_error") is True)
+                and (any(k in obj for k in _terminal_hint_keys) or "subtype" in obj or "error" in obj)
+            ))
+        ):
+            is_implicit_result = True
 
         if ev == "result" or is_implicit_result:
             self._is_stream_json = True
@@ -581,18 +602,45 @@ class AgentStreamMonitor:
             res = obj.get("result") if isinstance(obj.get("result"), dict) else obj
             status = str(res.get("status") or obj.get("status") or "").strip().upper()
             finished_reason = str(res.get("finished_reason") or obj.get("finished_reason") or "").strip().lower()
-            err_msg = str(res.get("error") or res.get("message") or res.get("response") or "").strip()
-            title = "执行完成" if status == "SUCCESS" else f"执行异常 ({status or 'ERROR'})"
+            raw_err = (
+                res.get("error")
+                or obj.get("error")
+                or res.get("message")
+                or obj.get("message")
+                or res.get("response")
+                or obj.get("response")
+                or (obj.get("result") if isinstance(obj.get("result"), str) else "")
+                or ""
+            )
+            if isinstance(raw_err, dict):
+                err_msg = " ".join(
+                    str(raw_err.get(k) or "").strip()
+                    for k in ("code", "status", "message")
+                    if raw_err.get(k)
+                ).strip() or json.dumps(raw_err, ensure_ascii=False)
+            else:
+                err_msg = str(raw_err).strip()
+            is_error_flag = (res.get("is_error") is True) or (obj.get("is_error") is True)
+            has_timeout_reason = finished_reason in _TIMEOUT_FINISHED_REASONS
+            is_failed_result = (
+                status in ("ERROR", "FAILED", "TIMEOUT")
+                or is_error_flag
+                or has_timeout_reason
+            )
+            title = f"执行异常 ({status or 'ERROR'})" if is_failed_result else "执行完成"
             self._record_step_locked("result", len(self._steps_order), "result", title,
-                                     "DONE" if status == "SUCCESS" else "ERROR", finished_reason)
-            if status == "ERROR":
+                                     "ERROR" if is_failed_result else "DONE", finished_reason)
+            if is_failed_result:
                 if err_msg:
                     self._stderr_lines.append(err_msg[:400])
-                if finished_reason in _TIMEOUT_FINISHED_REASONS or _AGY_TIMEOUT_TEXT_RE.search(err_msg):
-                    headline = err_msg or f"CLI 返回超时终态 ({finished_reason or 'timeout'})"
+                if has_timeout_reason or status == "TIMEOUT" or _AGY_TIMEOUT_TEXT_RE.search(err_msg):
+                    headline = err_msg or f"CLI 返回超时终态 ({finished_reason or status or 'timeout'})"
                     self._record_pending_fatal_locked("timeout", headline, ts)
                 else:
-                    headline = err_msg or f"CLI 返回致命错误终态 (status=ERROR, reason={finished_reason or 'unknown'})"
+                    reason_label = finished_reason or str(obj.get("subtype") or "").strip().lower() or "unknown"
+                    headline = err_msg or (
+                        f"CLI 返回致命错误终态 (status={status or 'ERROR'}, reason={reason_label})"
+                    )
                     self._record_pending_fatal_locked("fatal_cli_error", headline, ts)
 
     def _is_tool_failure_locked(

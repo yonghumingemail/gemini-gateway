@@ -1368,15 +1368,28 @@ class AgentDispatcher:
             # 孤儿迁移会改变 revision 和 boot_epoch，必须先重放失败的终态写入。
             protected_task_ids: set[str] = set()
             unread_request_hashes: set[str] = set()
+            scan_failed = False
             with self._pending_lock:
                 folder = self._pending_folder()
                 try:
-                    pending_paths = sorted(folder.glob("*.json")) if folder.exists() else []
+                    folder.stat()
+                except (FileNotFoundError, NotADirectoryError):
+                    pending_paths = []
                 except OSError as exc:
                     logging.getLogger("gateway.dispatch").warning(
-                        "扫描派发终态补写目录失败，跳过本次扫描: %s", exc,
+                        "扫描派发终态补写目录失败，跳过本次 orphan 迁移: %s", exc,
                     )
                     pending_paths = []
+                    scan_failed = True
+                else:
+                    try:
+                        pending_paths = sorted(folder.glob("*.json"))
+                    except OSError as exc:
+                        logging.getLogger("gateway.dispatch").warning(
+                            "扫描派发终态补写目录失败，跳过本次 orphan 迁移: %s", exc,
+                        )
+                        pending_paths = []
+                        scan_failed = True
                 for path in pending_paths:
                     request, record, io_err = self._load_pending_file(path)
                     if io_err:
@@ -1403,6 +1416,8 @@ class AgentDispatcher:
                             row = None
                         if row and row.get("task_id"):
                             protected_task_ids.add(str(row["task_id"]))
+            if scan_failed:
+                return
             if unread_request_hashes:
                 state_db.mark_orphans_on_boot(
                     self._boot_epoch,
@@ -3007,8 +3022,8 @@ class AgentDispatcher:
             return "failed", reason.upper()
         if state == "succeeded" and zero_timeout:
             return "timed_out", "AGY_PRINT_TIMEOUT"
-        # A CLI may exit during the fatal-error grace period before a kill is issued.
-        if monitor is not None and state != "succeeded":
+        # A CLI may exit with code 0 or during the fatal-error grace period before a kill is issued.
+        if monitor is not None:
             pending = monitor.pending_fatal_reason
             if pending in ("timeout", "fatal_cli_error"):
                 return ("timed_out" if pending == "timeout" else "failed"), pending.upper()

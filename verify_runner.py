@@ -1143,8 +1143,9 @@ def run_verify_sync(
                 if not chunk:
                     break
                 collector.feed_bytes(chunk)
+        # 区分 stdout EOF 与子进程真实退出：不再在提前关 stdout 时硬等 5s 强杀，交由外层 timer 控制超时
         try:
-            proc.wait(timeout=5)
+            proc.wait()
         except subprocess.TimeoutExpired:
             timed_out_ev.set()
             with kill_lock:

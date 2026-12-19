@@ -130,7 +130,7 @@ class DocConsistencyTest(unittest.TestCase):
                             for term in ("禁止携带 @Gemini Gateway", "主代理", "不得抓取外部网页"):
                                 self.assertIn(term, protocol)
                             for name in ("AGENTS.md", "skills/gemini-gateway/SKILL.md",
-                                         "workflows/dual-team.md"):
+                                         "workflows/dual-team.md", "workflows/gemini-team.md"):
                                 self.assertIn(protocol, (ROOT / name).read_text(encoding="utf-8"))
                 finally:
                     host.state.close_v3_resources()
@@ -148,6 +148,34 @@ class DocConsistencyTest(unittest.TestCase):
                     "read_file(rel_path=path, start_line=True)"):
             with self.subTest(example=bad):
                 self.assertTrue(_instruction_errors(valid + "；" + bad, schemas))
+
+    def test_get_task_status_wait_s_cap(self) -> None:
+        """确保工作流与技能文档中的 get_task_status wait_s 示例不超过 server.py 规定的 15 秒上限。"""
+        docs = sorted((ROOT / "workflows").glob("*.md")) + sorted((ROOT / "skills").rglob("*.md"))
+        call_re = re.compile(r"\bget_task_status\s*\(([^)\n]*)\)")
+        wait_re = re.compile(r"\bwait_s\s*=\s*(\d+)")
+        matched_calls = 0
+        matched_rows = 0
+        violations: list[str] = []
+        for doc in docs:
+            rel = doc.relative_to(ROOT).as_posix()
+            text = doc.read_text(encoding="utf-8")
+            for lineno, line in enumerate(text.splitlines(), 1):
+                for m in call_re.finditer(line):
+                    for wm in wait_re.finditer(m.group(1)):
+                        matched_calls += 1
+                        val = int(wm.group(1))
+                        if val > 15:
+                            violations.append(f"{rel}:{lineno}: get_task_status(..., wait_s={val})")
+                if re.match(r"^\|\s*`get_task_status`\s*\|", line):
+                    for wm in wait_re.finditer(line):
+                        matched_rows += 1
+                        val = int(wm.group(1))
+                        if val > 15:
+                            violations.append(f"{rel}:{lineno}: table get_task_status wait_s={val}")
+        self.assertGreaterEqual(matched_calls, 1, "未匹配到任何 get_task_status(... wait_s=N ...) 示例")
+        self.assertGreaterEqual(matched_rows, 1, "未匹配到任何 get_task_status 表格 wait_s=N 示例")
+        self.assertEqual(violations, [])
 
     def test_all_local_config_keys_in_example(self) -> None:
         cfg_keys = _extract_local_cfg_keys(ROOT / "config.py")

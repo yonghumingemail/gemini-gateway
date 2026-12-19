@@ -5,6 +5,7 @@ import { fmtBytes, copyText } from "../../core/format.js";
 
 const DEFAULT_MAX_BYTES = 32768;
 const DEFAULT_POLL_MS = 1000;
+const MAX_RETRY_BACKOFF_FACTOR = 8;
 const MAX_BUFFER_LINES = 5000;
 
 export function createTailDrawer(ctx = {}) {
@@ -23,6 +24,7 @@ export function createTailDrawer(ctx = {}) {
   let lines = [];
 
   let pollTimer = null;
+  let consecutiveErrors = 0;
   const reads = createRequestSlot();
   let destroyed = false;
 
@@ -113,7 +115,10 @@ export function createTailDrawer(ctx = {}) {
       `/admin/api/monitor/processes/${encodeURIComponent(jobId)}/tail` +
       `?offset=${offset}&max_bytes=${DEFAULT_MAX_BYTES}&channel=${encodeURIComponent(jobChannel)}`;
 
+    const reqJobId = jobId;
     return reads.read(url, (res) => {
+      if (destroyed || !isOpen || jobId !== reqJobId) return;
+      consecutiveErrors = 0;
       if (Number.isFinite(res.next_offset)) offset = res.next_offset;
       if (Number.isFinite(res.total_bytes)) totalBytes = res.total_bytes;
       if (res.state) jobState = String(res.state);
@@ -121,7 +126,19 @@ export function createTailDrawer(ctx = {}) {
       if (Array.isArray(res.lines) && res.lines.length) appendLines(res.lines);
       syncHeader();
       if (!eof && isOpen && !destroyed) pollTimer = setTimeout(pollOnce, pollIntervalMs);
-    }, (err) => toast?.error(err?.message || `读取实时输出失败: ${jobId}`));
+    }, (err) => {
+      if (destroyed || !isOpen || eof || jobId !== reqJobId) return;
+      consecutiveErrors += 1;
+      // 仅在连续失败的首轮提示，避免瞬时抖动期间重复弹窗
+      if (consecutiveErrors === 1) {
+        toast?.error(err?.message || `读取实时输出失败: ${reqJobId}`);
+      }
+      // 保留 offset 并按有界指数退避继续轮询；401 登录失效则停止重试
+      if (err?.status !== 401) {
+        const delayMs = pollIntervalMs * Math.min(2 ** consecutiveErrors, MAX_RETRY_BACKOFF_FACTOR);
+        pollTimer = setTimeout(pollOnce, delayMs);
+      }
+    });
   }
 
   function open(procOrJobId, opts = {}) {
@@ -138,6 +155,7 @@ export function createTailDrawer(ctx = {}) {
     offset = 0;
     totalBytes = 0;
     eof = false;
+    consecutiveErrors = 0;
     lines = [];
     isOpen = true;
 
@@ -153,6 +171,7 @@ export function createTailDrawer(ctx = {}) {
 
   function close() {
     isOpen = false;
+    consecutiveErrors = 0;
     clearTimer();
     reads.cancel();
     if (freezeManager && typeof freezeManager.unlock === "function") {

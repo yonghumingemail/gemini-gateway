@@ -36,6 +36,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
+          version: "0.13.9"
           enable-cache: true
 
       - name: Install CPython 3.12
@@ -133,6 +134,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
+          version: "0.13.9"
           enable-cache: true
 
       - name: Install CPython 3.12 for PyO3 test linking
@@ -160,12 +162,11 @@ jobs:
           $env:PYO3_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
           cargo test --manifest-path gw_core\Cargo.toml --locked
           cargo clippy --manifest-path gw_core\Cargo.toml --locked --all-targets -- -D warnings
-          if (Test-Path -LiteralPath native-host\gw_host_rs\Cargo.toml) {
-            cargo test --manifest-path native-host\gw_host_rs\Cargo.toml --locked
-            cargo clippy --manifest-path native-host\gw_host_rs\Cargo.toml --locked --all-targets -- -D warnings
-          } else {
-            Write-Host "native-host/gw_host_rs not present in public export tree; skipping gw_host checks."
+          if (-not (Test-Path -LiteralPath native-host\gw_host_rs\Cargo.toml)) {
+            throw "Required manifest native-host\gw_host_rs\Cargo.toml is missing."
           }
+          cargo test --manifest-path native-host\gw_host_rs\Cargo.toml --locked
+          cargo clippy --manifest-path native-host\gw_host_rs\Cargo.toml --locked --all-targets -- -D warnings
 
   js-syntax-gate:
     name: JavaScript Syntax and Portable Export Audit
@@ -227,6 +228,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v5
         with:
+          version: "0.13.9"
           enable-cache: true
 
       - name: Install CPython 3.12 and Ruff

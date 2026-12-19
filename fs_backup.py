@@ -212,24 +212,30 @@ def _collect_unused_blobs(conn):
     )""")
 
 
-def _maybe_import_legacy_unlocked(conn: sqlite3.Connection, data_dir: Path) -> None:
+def _maybe_import_legacy_unlocked(conn: sqlite3.Connection, data_dir: Path) -> bool:
     """首次访问某 data_dir 时，若存在历史 backups/index.json，幂等导入其元数据与快照内容。"""
     legacy_dir = Path(data_dir) / "backups"
     legacy_idx = legacy_dir / "index.json"
     row = conn.execute("SELECT value FROM meta WHERE key = 'legacy_index_imported'").fetchone()
     if row is not None or not legacy_idx.is_file():
-        return
+        return True
 
     try:
         raw = json.loads(legacy_idx.read_text(encoding="utf-8"))
-        items = [x for x in raw if isinstance(x, dict)] if isinstance(raw, list) else []
-    except (json.JSONDecodeError, OSError):
-        items = []
+        if not isinstance(raw, list):
+            _logger.warning("历史备份索引格式异常（非列表），保留未导入状态待重试: %s", legacy_idx)
+            return False
+        items = [x for x in raw if isinstance(x, dict)]
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+        # 读取/解析失败时绝不置完成标记，确保下次连接可以重试导入
+        _logger.warning("读取历史备份索引失败，保留未导入状态待重试: %s (%s)", legacy_idx, exc)
+        return False
 
+    all_imported = True
     with _transaction(conn):
         # 再次确认未被并发线程导入
         if conn.execute("SELECT 1 FROM meta WHERE key = 'legacy_index_imported'").fetchone() is not None:
-            return
+            return True
         # 历史 index.json 按最新在前存放，逆序插入使 seq 保持新记录更大
         for item in reversed(items):
             bid = str(item.get("id") or "").strip()
@@ -245,19 +251,27 @@ def _maybe_import_legacy_unlocked(conn: sqlite3.Connection, data_dir: Path) -> N
 
             if action not in ("create", "move"):
                 snap_file = legacy_dir / bid
-                if snap_file.is_file():
-                    try:
-                        data = snap_file.read_bytes()
-                        blob_sha = _store_blob(conn, data)
-                        size_val = len(data)
-                    except OSError:
-                        blob_sha = None
+                if not snap_file.is_file():
+                    # 快照缺失或读失败时跳过插入（否则后续 INSERT OR IGNORE 无法补写 blob）
+                    _logger.warning("历史备份快照缺失，保留未完成状态待重试: %s", snap_file)
+                    all_imported = False
+                    continue
+                try:
+                    data = snap_file.read_bytes()
+                    blob_sha = _store_blob(conn, data)
+                    size_val = len(data)
+                except OSError as exc:
+                    _logger.warning("读取历史备份快照失败，保留未完成状态待重试: %s (%s)", snap_file, exc)
+                    all_imported = False
+                    continue
 
             _store_entry(conn, item, bid, size_val, blob_sha, legacy=True)
 
-        conn.execute(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES ('legacy_index_imported', '1')"
-        )
+        if all_imported:
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('legacy_index_imported', '1')"
+            )
+    return all_imported
 
 
 def _db_cache_key(db_file: Path) -> str:
@@ -294,9 +308,9 @@ def _connect(data_dir: Path, *, create: bool = True):
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(_SCHEMA_SQL)
             _ensure_schema_migrations(conn)
-            _maybe_import_legacy_unlocked(conn, data_dir)
+            legacy_ready = _maybe_import_legacy_unlocked(conn, data_dir)
             fp_after = _db_fingerprint(db_file)
-            if fp_after is not None:
+            if legacy_ready and fp_after is not None:
                 with _INITIALIZED_DBS_LOCK:
                     _INITIALIZED_BACKUP_DBS[db_key] = fp_after
         yield conn

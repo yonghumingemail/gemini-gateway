@@ -424,7 +424,12 @@ class IndexDaemon:
             if pause_s is not None:
                 self._backfill_pause_s = max(0.005, float(pause_s))
 
-    def _consume_backfill_future(self, fut: Future[Any], project_key: str) -> None:
+    def _consume_backfill_future(
+        self,
+        fut: Future[Any],
+        project_key: str,
+        batch_fps: list[tuple[str, int, int]] | None = None,
+    ) -> None:
         if fut.cancelled():
             return
         try:
@@ -438,6 +443,14 @@ class IndexDaemon:
             with self._lock:
                 self._backfill_stats["write_errors"] += 1
             _LOGGER.warning("IndexDaemon 符号回填写入失败 (%s): %s", project_key, exc)
+            return
+        if batch_fps:
+            # 仅在 SQLite 持久化成功后记录指纹，避免 Future 失败/取消后永久跳过同版文件
+            with self._lock:
+                if project_key in self._indexes:
+                    cur_fp = self._backfill_fingerprints.setdefault(project_key, {})
+                    for rel_p, m_ns, sz in batch_fps:
+                        cur_fp[rel_p] = (m_ns, sz)
 
     def _ensure_backfill_worker_locked(self) -> None:
         if self._backfill_stop.is_set():
@@ -572,16 +585,17 @@ class IndexDaemon:
                     max_files_per_project=self._backfill_max_files_per_project,
                     wait=False,
                 )
-                if isinstance(fut, Future):
-                    fut.add_done_callback(
-                        lambda f, pk=key: self._consume_backfill_future(f, pk)
-                    )
                 with self._lock:
-                    cur_fp = self._backfill_fingerprints.setdefault(key, {})
-                    for rel_p, m_ns, sz in batch_fps:
-                        cur_fp[rel_p] = (m_ns, sz)
                     self._backfill_stats["batches_submitted"] += 1
                     self._backfill_stats["files_submitted"] += len(batch_records)
+                    if not isinstance(fut, Future) and key in self._indexes:
+                        cur_fp = self._backfill_fingerprints.setdefault(key, {})
+                        for rel_p, m_ns, sz in batch_fps:
+                            cur_fp[rel_p] = (m_ns, sz)
+                if isinstance(fut, Future):
+                    fut.add_done_callback(
+                        lambda f, pk=key, fps=list(batch_fps): self._consume_backfill_future(f, pk, fps)
+                    )
                 batches_done += 1
                 files_done += len(batch_records)
 

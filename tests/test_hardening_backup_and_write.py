@@ -1054,6 +1054,89 @@ fs_write.batch_edit(Path(sys.argv[1]), [
         self.assertFalse((self.root / "clean_new.txt").exists())
         self.assertEqual(ok2.read_text(encoding="utf-8"), "v0\n")
 
+    def test_cleanup_created_file_preserves_external_modification(self) -> None:
+        """P1-1: 新建文件/任务单备份失败后补偿删除前校验内容 hash，外部已改则保留文件并上报冲突。"""
+        orig_atomic = fs_write._atomic_write_bytes
+
+        def _write_then_external_modify(path: Path, data: bytes) -> None:
+            orig_atomic(path, data)
+            path.write_text("external-new-content\n", encoding="utf-8")
+
+        with (
+            mock.patch.object(fs_write, "_record_created_backup", return_value=""),
+            mock.patch.object(fs_write, "_atomic_write_bytes", side_effect=_write_then_external_modify),
+            self.assertLogs(fs_write._logger.name, level="ERROR"),
+        ):
+            res_file = fs_write.write_file(self.root, "race.txt", "init\n", data_dir=self.data)
+            res_note = fs_write.write_note(self.root, "note-init\n", data_dir=self.data)
+
+        for res, rel in ((res_file, "race.txt"), (res_note, "GEMINI_TASK.md")):
+            self.assertFalse(res["ok"])
+            self.assertEqual(res.get("error_code"), "ROLLBACK_INCOMPLETE")
+            self.assertTrue(res.get("rollback_incomplete"))
+            self.assertEqual(res.get("affected_paths"), [rel])
+            self.assertIs(res.get("recoverable"), False)
+            target = self.root / rel
+            self.assertTrue(target.is_file())
+            self.assertEqual(target.read_text(encoding="utf-8"), "external-new-content\n")
+
+    def test_legacy_import_does_not_mark_done_on_corrupt_index_or_missing_snapshot(self) -> None:
+        """P1-2: 旧备份索引损坏/读异常或快照缺失时不得置 legacy_index_imported='1'，下次连接可重试补齐。"""
+        import json
+
+        # A) index.json 损坏 -> 不置完成、不缓存初始化状态；修复后重试导入成功
+        data_corrupt = self.base / "legacy_corrupt"
+        legacy_a = data_corrupt / "backups"
+        legacy_a.mkdir(parents=True)
+        idx_a = legacy_a / "index.json"
+        idx_a.write_text("{broken-json", encoding="utf-8")
+
+        with fs_backup._connect(data_corrupt) as conn:
+            row = conn.execute("SELECT value FROM meta WHERE key = 'legacy_index_imported'").fetchone()
+            self.assertIsNone(row)
+        db_key_a = fs_backup._db_cache_key(fs_backup._backup_db_path(data_corrupt))
+        self.assertNotIn(db_key_a, fs_backup._INITIALIZED_BACKUP_DBS)
+
+        (legacy_a / "snap_a").write_bytes(b"payload-a")
+        idx_a.write_text(
+            json.dumps([{"id": "snap_a", "action": "edit", "rel_path": "a.txt", "bytes": 9}]),
+            encoding="utf-8",
+        )
+        with fs_backup._connect(data_corrupt) as conn:
+            row = conn.execute("SELECT value FROM meta WHERE key = 'legacy_index_imported'").fetchone()
+            self.assertIsNotNone(row)
+            self.assertEqual(row["value"], "1")
+            b_row = conn.execute("SELECT id, blob_sha256 FROM backups WHERE id = 'snap_a'").fetchone()
+            self.assertIsNotNone(b_row)
+            self.assertTrue(bool(b_row["blob_sha256"]))
+        self.assertIn(db_key_a, fs_backup._INITIALIZED_BACKUP_DBS)
+
+        # B) 快照缺失 -> 跳过该项且不置完成；快照恢复后重试可补齐 blob 并置完成
+        data_miss = self.base / "legacy_missing"
+        legacy_b = data_miss / "backups"
+        legacy_b.mkdir(parents=True)
+        (legacy_b / "index.json").write_text(
+            json.dumps([{"id": "snap_b", "action": "edit", "rel_path": "b.txt", "bytes": 9}]),
+            encoding="utf-8",
+        )
+        with fs_backup._connect(data_miss) as conn:
+            self.assertIsNone(conn.execute("SELECT value FROM meta WHERE key = 'legacy_index_imported'").fetchone())
+            self.assertIsNone(conn.execute("SELECT id FROM backups WHERE id = 'snap_b'").fetchone())
+        db_key_b = fs_backup._db_cache_key(fs_backup._backup_db_path(data_miss))
+        self.assertNotIn(db_key_b, fs_backup._INITIALIZED_BACKUP_DBS)
+
+        (legacy_b / "snap_b").write_bytes(b"payload-b")
+        with fs_backup._connect(data_miss) as conn:
+            row = conn.execute("SELECT value FROM meta WHERE key = 'legacy_index_imported'").fetchone()
+            self.assertIsNotNone(row)
+            self.assertEqual(row["value"], "1")
+            b_row = conn.execute(
+                "SELECT b.id, bl.content FROM backups b JOIN backup_blobs bl ON b.blob_sha256 = bl.sha256 WHERE b.id = 'snap_b'"
+            ).fetchone()
+            self.assertIsNotNone(b_row)
+            self.assertEqual(bytes(b_row["content"]), b"payload-b")
+        self.assertIn(db_key_b, fs_backup._INITIALIZED_BACKUP_DBS)
+
 
 if __name__ == "__main__":
     unittest.main()

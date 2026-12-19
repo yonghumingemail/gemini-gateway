@@ -525,6 +525,52 @@ class TestWave2BGwCore(unittest.TestCase):
             )
             self.assertIsNone(res_fb)
 
+    def test_11_wave1c_invalid_subpath_and_cross_boundary_redact(self) -> None:
+        """⑪ 非法 subpath fail-closed 拒绝，且跨 4096 边界密钥先脱敏再截断。"""
+        with tempfile.TemporaryDirectory(prefix="gw_core_wave1c_") as td:
+            root = Path(td)
+            secret = "ghp_" + "1234567890abcdef1234567890"
+            (root / "safe.py").write_text(
+                f"WAVE1C_NEEDLE = '{'A' * 4069} {secret}'\n",
+                encoding="utf-8",
+            )
+
+            for bad in ("../escape", "sub/../../escape", "/etc/passwd", "/", "C:" + "\\work", "src\x00a"):
+                res_bad = gw_core.search_files_native(
+                    str(root),
+                    "WAVE1C_NEEDLE",
+                    subpath=bad,
+                    candidate_rel_paths=["safe.py"],
+                    respect_gitignore=False,
+                )
+                self.assertIsNone(res_bad, f"非法 subpath 应拒绝: {bad!r}")
+
+                tri_bad = gw_core.trigram_search_v2(
+                    str(root),
+                    "WAVE1C_NEEDLE",
+                    subpath=bad,
+                    candidate_rel_paths=["safe.py"],
+                    respect_gitignore=False,
+                )
+                self.assertEqual(tri_bad.get("kind"), "failed", f"trigram 非法 subpath 应失败: {bad!r}")
+                self.assertEqual(tri_bad.get("code"), "TRIGRAM_SEARCH_FAILED")
+                self.assertEqual(tri_bad.get("message"), "invalid_subpath")
+
+            res_ok = gw_core.search_files_native(
+                str(root),
+                "WAVE1C_NEEDLE",
+                subpath="./",
+                candidate_rel_paths=["safe.py"],
+                respect_gitignore=False,
+            )
+            self.assertIsInstance(res_ok, dict, res_ok)
+            self.assertEqual(len(res_ok["matches"]), 1)
+            line = res_ok["matches"][0]["text"]
+            self.assertLessEqual(len(line), 4096)
+            self.assertNotIn("ghp_123456", line)
+
+            self.assertEqual(gw_core.is_reparse_point_v2(str(root / "missing_file.txt")).get("kind"), "failed")
+
 
 if __name__ == "__main__":
     unittest.main()

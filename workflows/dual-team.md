@@ -78,6 +78,6 @@ summary: 多方协作工程团队（不限参与方与数量，由用户指定�
 - **强制 MCP 工具挂载前缀**：主对话启动需要调用网关工具的原生子代理（含 Pure Poller 后台轮询子代理与主通道只读审查子代理）时，提示词开头必须显式带上 `@Gemini Gateway`，以主动挂载远程 MCP 工具（开源版经标准远程 MCP 连接，浏览器扩展 / Native Host 仅为可选组件、非前置依赖），避免上下文压缩或重连后子代理因未继承工具而提前中止。
 - **纯轮询契约与超时降级**：
   - **Dot 跨通道等待**：Pure Poller 后台子代理只串行调用 `get_dot_review_status(project, idempotency_key, wait_s=35)`，沿用原调用方、项目和键；若遇通道超时（`DEADLINE_EXCEEDED`），降为 `wait_s=20` 继续原单轮询，不换键重发。
-  - **本地 CLI 派发等其他异步等待**：Pure Poller 后台子代理只串行调用 `get_task_status(project=..., task_id=..., wait_s=35, detail="compact")`，沿用原项目与原编号；若遇超时（`DEADLINE_EXCEEDED`），降为 `wait_s=20` 继续原单轮询，不换键重派。
+  - **本地 CLI 派发等其他异步等待**：Pure Poller 后台子代理只串行调用 `get_task_status(project=..., task_id=..., wait_s=15, detail="compact")`，沿用原项目与原编号；若遇超时（`DEADLINE_EXCEEDED`），降为 `wait_s=12` 继续原单轮询，不换键重派。
   - 两种场景均只轮询，不读代码、不采日志或数据库、不运行命令、不调其他工具。
 - **统一接力参数与终态停止**：每棒最多 **9 轮（约 5 分钟）**，仍未终态则退出并交还主对话，仅当主对话仍活跃且用户未停止时由主对话接力下一棒（接棒只继续查原单，不发新任务）；默认 **24 棒（约 2 小时）** 为检查点，到点先询问用户是否继续。一旦 `result_ready=true` 或到达终态（如 `execution_state=terminal` / 终态失败）立即停止并回报：Dot 交接核对 `result_status`（`done` 才有完成结果，`blocked` 则报告阻塞），本地派发核对 `verify_state`（执行终态不等于验收通过）。用户关闭或停止对话后不接棒、不派下一波；这不等于已提交的任务已被取消。

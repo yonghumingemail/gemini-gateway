@@ -171,7 +171,10 @@ def write_note(
         if not existed:
             backup_name = _record_created_backup(expected, root, data_dir)
             if data_dir is not None and not backup_name:
-                return _cleanup_created_file(expected, "GEMINI_TASK.md", "新建任务单")
+                return _cleanup_created_file(
+                    expected, "GEMINI_TASK.md", "新建任务单",
+                    expected_sha256=hashlib.sha256(encoded).hexdigest(),
+                )
 
     _record_write_audit(
         data_dir,
@@ -689,8 +692,37 @@ def _ensure_recoverable_backup(
     return backup_name, None
 
 
-def _cleanup_created_file(target: Path, rel_path: str, label: str) -> dict:
-    """新建文件登记备份失败后的安全补偿删除：绝不静默吞掉删除异常。"""
+def _cleanup_created_file(
+    target: Path,
+    rel_path: str,
+    label: str,
+    *,
+    expected_sha256: str | None = None,
+) -> dict:
+    """新建文件登记备份失败后的安全补偿删除：删除前校验版本且绝不静默吞掉异常。"""
+    if expected_sha256 is not None:
+        if not os.path.lexists(target):
+            return {"ok": False, "error": f"{label}备份记录失败，且目标文件已不存在，已中止写入：{rel_path}"}
+        try:
+            if target.is_symlink() or not target.is_file():
+                raise OSError("目标路径类型已变化，已保留避免误删")
+            # 补偿删除前校验内容 hash 与本次写入一致，防止误删并发落盘的外部新内容
+            if _fs_backup._file_sha256(target) != expected_sha256:
+                raise OSError("文件在补偿删除前已被外部修改，已保留新内容避免误删")
+        except OSError as rb_exc:
+            _logger.error("%s补偿删除冲突: path=%s err=%s", label, rel_path, rb_exc)
+            return {
+                "ok": False,
+                "error_code": "ROLLBACK_INCOMPLETE",
+                "rollback_incomplete": True,
+                "rollback_errors": [{"path": rel_path, "error": str(rb_exc)}],
+                "affected_paths": [rel_path],
+                "recoverable": False,
+                "error": (
+                    f"{label}备份记录失败，且补偿删除前校验冲突（{rel_path}：{rb_exc}），"
+                    "已保留磁盘文件且无备份记录，请手动检查"
+                ),
+            }
     try:
         _remove_created(target)
     except OSError as rb_exc:
@@ -1389,7 +1421,10 @@ def write_file(
         if not existed:
             backup_name = _record_created_backup(target, root, data_dir)
             if data_dir is not None and not backup_name:
-                return _cleanup_created_file(target, rel_path, "新建文件")
+                return _cleanup_created_file(
+                    target, rel_path, "新建文件",
+                    expected_sha256=hashlib.sha256(final_bytes).hexdigest(),
+                )
 
     res = _check_result({
         "ok": True, "path": rel_path, "created": not existed,

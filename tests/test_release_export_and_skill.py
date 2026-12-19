@@ -105,7 +105,7 @@ class OpenSourceComplianceAndSkillTests(unittest.TestCase):
 class ReleaseExportAndAuditTests(unittest.TestCase):
     def test_public_inventory_denies_unlisted_and_private_assets(self):
         for rel in (
-            "scratch.py", "check.bat", "check.ps1", "switch.ps1", "scripts/new_util.py",
+            "scratch.py", "projects.json.lock", "check.ps1", "switch.ps1", "scripts/new_util.py",
             "scripts/benchmark_v3.py", "scripts/benchmark_phase3_proof.py", "scripts/stage1_report.py",
             "scripts/analyze_tool_calls.py", "scripts/audit_rust_worktree.ps1",
             "native-host/com.gemini_gateway.host.json",
@@ -237,7 +237,6 @@ class ReleaseExportAndAuditTests(unittest.TestCase):
             "docs/baselines/wave1.json": b"{}\n",
             "scripts/sync-to-runtime.cmd": b"@echo off\r\necho C:\\example\\gateway\r\n",
             "scripts/sync-to-runtime.ps1": b"# local runtime sync\n",
-            "scripts/sync-to-runtime.py": b"# local runtime sync alias\n",
             "scripts/sync_to_runtime.py": b"# local runtime sync\n",
             "tests/test_runtime_sync.py": b"# local runtime sync test\n",
         }
@@ -378,7 +377,6 @@ class ReleaseExportAndAuditTests(unittest.TestCase):
                 ".git",
                 "scripts/sync-to-runtime.cmd",
                 "scripts/sync-to-runtime.ps1",
-                "scripts/sync-to-runtime.py",
                 "scripts/sync_to_runtime.py",
                 "tests/test_runtime_sync.py",
             )
@@ -412,7 +410,6 @@ class ReleaseExportAndAuditTests(unittest.TestCase):
                 "Config.Local.Json",
                 "scripts/sync-to-runtime.cmd",
                 "scripts/sync-to-runtime.ps1",
-                "scripts/sync-to-runtime.py",
                 "scripts/sync_to_runtime.py",
                 "tests/test_runtime_sync.py",
             )

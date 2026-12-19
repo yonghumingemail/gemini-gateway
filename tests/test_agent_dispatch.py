@@ -1779,5 +1779,111 @@ class TestTaskWorkflowAndUsageSpeedEngine(unittest.TestCase):
         self.assertEqual(_resolve_startup_idle_s(plain_argv, {"startup_idle_s": 900}, 0), 900.0)
         self.assertEqual(_resolve_startup_idle_s(stream_argv, {}, 0), 120.0)
 
+    def test_attach_state_db_skips_mark_orphans_when_pending_dir_scan_fails(self) -> None:
+        """P1-3: 启动扫描 pending_terminal 目录抛 OSError 时跳过 mark_orphans_on_boot，目录缺失/为空则正常执行。"""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            cfg = GatewayConfig(
+                project_root=root.resolve(),
+                data_dir=data_dir,
+                public_base_url="http://127.0.0.1:8787",
+                login_password="pw",
+            )
+            jm = JobManager(data_dir)
+            try:
+                dispatcher = AgentDispatcher(cfg, jm)
+                pending_dir = data_dir / "state.db.pending_terminal"
+
+                class _FakeStateDB:
+                    def __init__(self, path: Path) -> None:
+                        self.db_path = path
+                        self.orphan_calls = 0
+
+                    def mark_orphans_on_boot(self, *args, **kwargs) -> int:
+                        self.orphan_calls += 1
+                        return 0
+
+                # 1) 目录不存在 -> 正常执行 mark_orphans_on_boot
+                fake_db = _FakeStateDB(data_dir / "state.db")
+                dispatcher.attach_state_db(fake_db)
+                self.assertEqual(fake_db.orphan_calls, 1)
+
+                # 2) 目录存在且为空 -> 正常执行 mark_orphans_on_boot
+                pending_dir.mkdir()
+                fake_db2 = _FakeStateDB(data_dir / "state.db")
+                dispatcher.attach_state_db(fake_db2)
+                self.assertEqual(fake_db2.orphan_calls, 1)
+
+                # 3) glob 抛 OSError -> 跳过 mark_orphans_on_boot
+                fake_db3 = _FakeStateDB(data_dir / "state.db")
+                orig_glob = Path.glob
+
+                def _fail_glob(self_path: Path, pattern: str):
+                    if self_path == pending_dir:
+                        raise OSError("enumeration denied")
+                    return orig_glob(self_path, pattern)
+
+                with mock.patch.object(Path, "glob", new=_fail_glob):
+                    dispatcher.attach_state_db(fake_db3)
+                self.assertEqual(fake_db3.orphan_calls, 0)
+
+                # 4) stat 抛 PermissionError -> 跳过 mark_orphans_on_boot
+                fake_db4 = _FakeStateDB(data_dir / "state.db")
+                orig_stat = Path.stat
+
+                def _fail_stat(self_path: Path, *args, **kwargs):
+                    if self_path == pending_dir:
+                        raise PermissionError("access denied")
+                    return orig_stat(self_path, *args, **kwargs)
+
+                with mock.patch.object(Path, "stat", new=_fail_stat):
+                    dispatcher.attach_state_db(fake_db4)
+                self.assertEqual(fake_db4.orphan_calls, 0)
+            finally:
+                jm.close()
+
+    def test_review_state_exit_zero_with_is_error_or_nested_agy_timeout(self) -> None:
+        """P1-4: exit_code=0 但结果 JSON 含 is_error=true 或 AGY 嵌套超时时，不得先判 succeeded 再被覆盖为越界。"""
+        from agent_monitor import AgentStreamMonitor, detect_agy_zero_exit_timeout
+
+        # 1) cbx 401 以 exit_code=0 退出（is_error=true）
+        cbx_mon = AgentStreamMonitor(fatal_grace_s=3.0, start_mono=0.0)
+        cbx_line = json.dumps({
+            "type": "result",
+            "subtype": "error_during_execution",
+            "is_error": True,
+            "result": "API Error: 401 Unauthorized",
+        })
+        cbx_mon.feed_bytes((cbx_line + "\n").encode("utf-8"), now_mono=1.0)
+        self.assertEqual(cbx_mon.pending_fatal_reason, "fatal_cli_error")
+        state, code = AgentDispatcher._review_state(
+            {"state": "completed", "exit_code": 0}, "", cbx_mon, False,
+        )
+        self.assertEqual((state, code), ("failed", "FATAL_CLI_ERROR"))
+
+        # 2) AGY 嵌套超时错误（status=ERROR + finished_reason=print_timeout + dict error）
+        agy_mon = AgentStreamMonitor(fatal_grace_s=3.0, start_mono=0.0)
+        agy_line = json.dumps({
+            "event": "result",
+            "result": {
+                "status": "ERROR",
+                "finished_reason": "print_timeout",
+                "error": {"code": "DEADLINE_EXCEEDED", "message": "context deadline exceeded"},
+            },
+        })
+        agy_mon.feed_bytes((agy_line + "\n").encode("utf-8"), now_mono=1.0)
+        self.assertEqual(agy_mon.pending_fatal_reason, "timeout")
+        self.assertTrue(detect_agy_zero_exit_timeout(agy_line))
+        self.assertEqual(
+            AgentDispatcher._review_state({"state": "completed", "exit_code": 0}, "", agy_mon, True),
+            ("timed_out", "AGY_PRINT_TIMEOUT"),
+        )
+        self.assertEqual(
+            AgentDispatcher._review_state({"state": "completed", "exit_code": 0}, "", agy_mon, False),
+            ("timed_out", "TIMEOUT"),
+        )
+
 if __name__ == "__main__":
     unittest.main()

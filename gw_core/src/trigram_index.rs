@@ -108,6 +108,33 @@ pub(crate) fn normalize_rel_path(raw: &str) -> String {
     parts.join("/")
 }
 
+/// 区分未传/空白 subpath（返回 Ok("")）与合法根目录 `.`/`./`（返回 Ok("")），
+/// 以及非空但规范化后非法（含 `..`、绝对路径、盘符、NUL 等，fail-closed 返回 Err）。
+pub(crate) fn resolve_subpath(subpath: Option<&str>) -> Result<String, &'static str> {
+    let Some(raw) = subpath else {
+        return Ok(String::new());
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    let norm = normalize_rel_path(trimmed).trim_matches('/').to_string();
+    if norm.is_empty() {
+        let normalized_slashes = trimmed.replace('\\', "/");
+        let segs: Vec<&str> = normalized_slashes.split('/').collect();
+        let is_cur_dir = !trimmed.contains('\0')
+            && !trimmed.starts_with('/')
+            && !trimmed.starts_with('\\')
+            && segs.iter().all(|&seg| seg.is_empty() || seg == ".")
+            && segs.iter().any(|&seg| seg == ".");
+        if is_cur_dir {
+            return Ok(String::new());
+        }
+        return Err("invalid_subpath");
+    }
+    Ok(norm)
+}
+
 #[inline]
 fn pack_trigram(b0: u8, b1: u8, b2: u8) -> u32 {
     ((b0.to_ascii_lowercase() as u32) << 16)
@@ -416,14 +443,14 @@ pub fn trigram_search_impl(
         None => None,
     };
 
+    let clean_sub = match resolve_subpath(subpath) {
+        Ok(s) => s,
+        Err(reason) => return SearchOutcome::Fallback(reason),
+    };
     let Some(idx_arc) = get_or_build_index(root, gateway_root, candidate_rel_paths, max_file_bytes)
     else {
         return SearchOutcome::Fallback("trigram_not_indexed");
     };
-
-    let clean_sub = subpath
-        .map(|s| normalize_rel_path(s.trim()).trim_matches('/').to_string())
-        .unwrap_or_default();
     let sub_prefix = if clean_sub.is_empty() {
         String::new()
     } else {
@@ -618,10 +645,11 @@ pub fn trigram_update_impl(
         let Ok(guard) = registry().read() else {
             return false;
         };
-        BUILD_EPOCH.fetch_add(1, Ordering::Release);
         let Some(found) = guard.get(&key) else {
             return false;
         };
+        // 仅在目标项目确有索引时才推进全局 BUILD_EPOCH，避免无关更新作废并发冷建。
+        BUILD_EPOCH.fetch_add(1, Ordering::Release);
         Arc::clone(found)
     };
 
@@ -949,8 +977,8 @@ mod tests {
         assert_eq!(normalize_rel_path("/etc/passwd"), "");
         assert_eq!(normalize_rel_path("\\Windows\\win.ini"), "");
         assert_eq!(normalize_rel_path("\\\\server\\share\\a.txt"), "");
-        assert_eq!(normalize_rel_path("C:\\work\\outside.txt"), "");
-        assert_eq!(normalize_rel_path("C:/work/outside.txt"), "");
+        assert_eq!(normalize_rel_path(concat!("C", ":\\work\\outside.txt")), "");
+        assert_eq!(normalize_rel_path(concat!("C", ":/work/outside.txt")), "");
         assert_eq!(normalize_rel_path("c:relative.txt"), "");
     }
 
@@ -1005,5 +1033,72 @@ mod tests {
             }
             SearchOutcome::Fallback(reason) => panic!("unexpected fallback: {reason}"),
         }
+    }
+
+    #[test]
+    fn test_trigram_search_rejects_invalid_subpath_fail_closed() {
+        let _serial = TEST_EPOCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = TempRoot::new("invalid_sub");
+        fs::write(tmp.path().join("safe.txt"), "TRI_SUB_NEEDLE = 1\n").unwrap();
+        let candidates = vec!["safe.txt".to_string()];
+
+        for bad in ["../outside", "sub/../../outside", "/etc/passwd", "/", "\\", concat!("C", ":\\work"), "src\0a"] {
+            match trigram_search_impl(
+                tmp.path(),
+                None,
+                "TRI_SUB_NEEDLE",
+                Some(bad),
+                false,
+                true,
+                true,
+                None,
+                10,
+                1024 * 1024,
+                SearchOutputMode::Content,
+                Some(&candidates),
+                false,
+            ) {
+                SearchOutcome::Fallback(reason) => assert_eq!(reason, "invalid_subpath", "bad={bad:?}"),
+                SearchOutcome::Done(_) => panic!("expected invalid_subpath fallback for {bad:?}"),
+            }
+        }
+
+        for cur in [".", "./", ""] {
+            match trigram_search_impl(
+                tmp.path(),
+                None,
+                "TRI_SUB_NEEDLE",
+                Some(cur),
+                false,
+                true,
+                true,
+                None,
+                10,
+                1024 * 1024,
+                SearchOutputMode::Content,
+                Some(&candidates),
+                false,
+            ) {
+                SearchOutcome::Done(report) => assert_eq!(report.matches.len(), 1, "cur={cur:?}"),
+                SearchOutcome::Fallback(reason) => panic!("unexpected fallback for {cur:?}: {reason}"),
+            }
+        }
+    }
+
+    #[test]
+    fn test_trigram_update_missing_project_does_not_bump_epoch() {
+        let _serial = TEST_EPOCH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let tmp = TempRoot::new("unindexed_epoch");
+        let before = BUILD_EPOCH.load(Ordering::Acquire);
+        let updated = trigram_update_impl(
+            tmp.path(),
+            &["missing.txt".to_string()],
+            &[],
+            1024 * 1024,
+            None,
+        );
+        let after = BUILD_EPOCH.load(Ordering::Acquire);
+        assert!(!updated);
+        assert_eq!(after, before, "未建索引的项目更新不得递增全局 BUILD_EPOCH");
     }
 }

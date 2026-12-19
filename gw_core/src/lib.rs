@@ -318,16 +318,50 @@ fn read_regular_bytes(path: &std::path::Path, max_bytes: u64) -> Result<Option<V
         || path_sec::is_cloud_placeholder_from_meta(&before) {
         return Err("FILE_NOT_REGULAR");
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if (before.file_attributes() & path_sec::FILE_ATTRIBUTE_REPARSE_POINT) != 0
+            && path_sec::is_reparse_point_path(path)
+        {
+            return Err("FILE_NOT_REGULAR");
+        }
+    }
     if before.len() > max_bytes {
         return Ok(None);
     }
     let mtime = before.modified().map_err(|_| "FILE_METADATA_FAILED")?;
-    let mut file = std::fs::File::open(path).map_err(|_| "FILE_OPEN_FAILED")?;
+    let mut file = path_sec::open_no_follow(path).map_err(|_| "FILE_OPEN_FAILED")?;
+    match path_sec::checked_handle_is_reparse(&file) {
+        Ok(false) => {}
+        Ok(true) => return Err("FILE_NOT_REGULAR"),
+        Err(_) => return Err("FILE_METADATA_FAILED"),
+    }
+    let opened = file.metadata().map_err(|_| "FILE_METADATA_FAILED")?;
+    if !opened.is_file()
+        || path_sec::is_cloud_placeholder_from_meta(&opened)
+        || opened.len() != before.len()
+        || opened.modified().ok() != Some(mtime)
+    {
+        return Err("FILE_CHANGED");
+    }
+    if opened.len() > max_bytes {
+        return Ok(None);
+    }
+    #[cfg(windows)]
+    let id_before = path_sec::handle_identity(&file).map_err(|_| "FILE_METADATA_FAILED")?;
     let mut bytes = Vec::with_capacity(before.len() as usize);
     (&mut file).take(max_bytes + 1).read_to_end(&mut bytes).map_err(|_| "FILE_READ_FAILED")?;
     let after = file.metadata().map_err(|_| "FILE_METADATA_FAILED")?;
+    #[cfg(windows)]
+    let id_after = path_sec::handle_identity(&file).map_err(|_| "FILE_METADATA_FAILED")?;
     if bytes.len() as u64 != before.len() || after.len() != before.len()
-        || after.modified().ok() != Some(mtime) {
+        || after.modified().ok() != Some(mtime)
+    {
+        return Err("FILE_CHANGED");
+    }
+    #[cfg(windows)]
+    if id_after != id_before {
         return Err("FILE_CHANGED");
     }
     Ok(Some(bytes))
@@ -508,4 +542,27 @@ fn gw_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(normalize_and_redact_capped, m)?)?;
     m.add_function(wrap_pyfunction!(is_cloud_placeholder, m)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_read_regular_bytes_basic_and_fail_closed() {
+        let base = std::env::temp_dir().join(format!("gw_core_read_reg_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        let regular = base.join("ok.txt");
+        std::fs::write(&regular, b"hello_regular").unwrap();
+        assert_eq!(read_regular_bytes(&regular, 1024), Ok(Some(b"hello_regular".to_vec())));
+        assert_eq!(read_regular_bytes(&regular, 4), Ok(None));
+
+        let missing = base.join("missing.txt");
+        assert_eq!(read_regular_bytes(&missing, 1024), Err("FILE_METADATA_FAILED"));
+        assert_eq!(read_regular_bytes(&base, 1024), Err("FILE_NOT_REGULAR"));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

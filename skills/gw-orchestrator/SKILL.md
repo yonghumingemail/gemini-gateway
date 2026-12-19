@@ -43,7 +43,7 @@ description: 使用 Gemini Gateway 协调多角色开发。适用于按模块拆
 | --- | --- |
 | `workspace_snapshot` | 用目标项目别名读基线；快照只列近期作业，后续状态以原任务查询为准。 |
 | `dispatch_task` | 仅已获准本机派发、项目可写、`enable_dispatch` 和 `exec_armed` 开启时，用已登记的预设、稳定的 `idempotency_key` 和 `sync_wait_s=0` 提交一次，记下 `task_id`；非终态首包与重放返回 `execution_state=accepted|running` 且 `stop_polling=false`。 |
-| `get_task_status` | 由 Pure Poller 后台子代理按原项目和原 `task_id` 串行轮询（`wait_s=35`，遇 `DEADLINE_EXCEEDED` 降为 `wait_s=20`）；非终态 `stop_polling=false` 续查，仅 `execution_state=terminal` 时 `stop_polling=true` 停查，并按 `verify_state`（`not_required` / `skipped` / `passed` / `failed`）核对验收结果。 |
+| `get_task_status` | 由 Pure Poller 后台子代理按原项目和原 `task_id` 串行轮询（`wait_s=15`，遇 `DEADLINE_EXCEEDED` 降为 `wait_s=12`）；非终态 `stop_polling=false` 续查，仅 `execution_state=terminal` 时 `stop_polling=true` 停查，并按 `verify_state`（`not_required` / `skipped` / `passed` / `failed`）核对验收结果。 |
 | `wake_dot_review` | 仅发起方、官方事件已授权、双通道项目可写且允许执行时使用。`review_kind` 选 `plan`、`review` 或 `execute`，写明范围，每轮用独立的 32 位小写十六进制随机键。 |
 | `get_dot_review_status` | 由 Pure Poller 后台子代理按原调用方、原项目和原键串行轮询（`wait_s=35`，遇 `DEADLINE_EXCEEDED` 降为 `wait_s=20`）；只轮询，不读代码、不跑命令、不调其他工具。`result_ready=true` 或终态失败即停，区分 `done` 与 `blocked`。 |
 | `interrupt_task` | 仅明确要求中断在途本机任务时核对项目和编号，确认有非受限写权限后中断，再核对终态。 |

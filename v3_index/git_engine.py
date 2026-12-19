@@ -349,9 +349,13 @@ def _get_status_via_cli(
 
     commits: list[dict[str, Any]] = []
     if include_log and meta_proc is not None and meta_proc.returncode == 0:
-        commits = _parse_cli_log(meta_proc.stdout or "")
-        if not head_hash and commits:
-            head_hash = commits[0]["hash"]
+        parsed_commits = _parse_cli_log(meta_proc.stdout or "")
+        if not head_hash and parsed_commits:
+            head_hash = parsed_commits[0]["hash"]
+            commits = parsed_commits
+        elif head_hash and parsed_commits and parsed_commits[0].get("hash") == head_hash:
+            commits = parsed_commits
+        # 若 status 与 log 的 HEAD 哈希不一致（并发提交/切分支），丢弃不一致的 commits 避免错键缓存
 
     out: dict[str, Any] = {
         "ok": True,
@@ -634,7 +638,7 @@ def get_git_status_fast(
     if include_log and cli_out.get("ok"):
         head_sha = str(cli_out.get("head") or "")
         commits_out = cli_out.get("commits")
-        if head_sha and isinstance(commits_out, list):
+        if head_sha and isinstance(commits_out, list) and commits_out and commits_out[0].get("hash") == head_sha:
             _put_cached_log(norm_root, head_sha, _compute_shallow_sig(real_root), cap, commits_out)
 
     # 仅在工作区完全干净且无隐藏敏感/忽略项时写入锚点缓存（剥离 commits/recent_log 以便不同 log_limit 共享）

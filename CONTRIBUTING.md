@@ -73,6 +73,16 @@ Run this check with a clean working tree. It exports and audits the files allowe
 .\.venv\Scripts\python.exe -B scripts\export_release_tree.py --check-only
 ```
 
+## Development Checkout Deployment
+
+**单仓直跑（本机开发者可选）**：默认 `allow_self_edit` 为 `false`。要直接从源码仓运行并选它自身作为项目，在仓库的 `config.local.json` 中设置 `"allow_self_edit": true`（只认 JSON 布尔值，不接受 `"true"` 或 `1`），或在启动进程的环境中设置 `GATEWAY_ALLOW_SELF_EDIT=1`。非空环境变量优先，设为 `0` 可显式关闭。按 `README.md` 的源码开发步骤启动，将 `--project-dir` 指向当前仓库根目录。此开关由两个通道共享，管理台不提供设置入口。
+
+只允许解析后的网关源码根目录本身作为例外，不放行其父目录或受保护的子目录。文件写入仍默认关闭，敏感路径和命令检查仍生效；是否允许向网关自身派发任务由 `allow_self_dispatch` 独立控制。
+
+**双仓同步（可选）**：仅完整开发仓提供 scripts/sync-to-runtime.ps1，公开源码仓不包含此工具。要分开运行实例和开发仓，无需开启 `allow_self_edit`。仅限用户在本机从独立开发仓审核并执行，先加 `-DryRun` 查看差异，确认后再去掉该参数执行。默认目标为当前用户的 `~/.gemini/tools/gemini-gateway`，需要已有虚拟环境和新版宿主。新增源码先纳入 Git 索引，未提交的已跟踪文件也会同步。仅复制白名单源码，不镜像删除，删除和改名需另行核对。同步前核对运行仓的独立修改，覆盖前备份到临时目录。
+
+如有 Rust 变化，确认后加 `-Rebuild`，必要时先在浏览器停用扩展释放宿主。脚本通过管理会话请求空闲停机，更新后启动并检查双通道健康及管理页。只支持由新版宿主启动的在线实例，其他实例请先正常退出。扩展有改动时在浏览器重新加载并刷新网页。
+
 ## Contribution Guidelines
 
 - Keep changes focused, minimal, and covered by unit tests.

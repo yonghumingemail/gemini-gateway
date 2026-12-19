@@ -1289,6 +1289,8 @@ ${SHADOW_DARK_VARS}
           (gpt.project_root && gpt.project_root !== prevBRoot) ||
           (nextPid && prevPid && nextPid !== prevPid)
         );
+        // PID 或项目根换代时重置旧实例的 B 通道健康态，并强制触发真实复查
+        const nextBRunning = bContextChanged ? null : prevBRunning;
         status = {
           ok: true,
           running: true,
@@ -1307,7 +1309,7 @@ ${SHADOW_DARK_VARS}
           },
           b: {
             // B 通道运行态必须以真实探活为准，不得仅凭 chatgpt 配置存在推为 true
-            running: hasChatgpt ? prevBRunning : false,
+            running: hasChatgpt ? nextBRunning : false,
             channel: "b",
             port: 8787,
             project_root: nextBRoot,
@@ -1318,7 +1320,7 @@ ${SHADOW_DARK_VARS}
         const now = Date.now();
         const probeStale = lastStatusProbeAt === 0 || now - lastStatusProbeAt >= B_HEALTH_PROBE_THROTTLE_MS;
         const reprobeAllowed = now - lastBReprobeAt >= B_HEALTH_PROBE_THROTTLE_MS;
-        if (hasChatgpt && prevBRunning !== true && statusProbesInFlight === 0 && (bContextChanged || (probeStale && reprobeAllowed))) {
+        if (hasChatgpt && nextBRunning !== true && statusProbesInFlight === 0 && (bContextChanged || (probeStale && reprobeAllowed))) {
           lastBReprobeAt = now;
           void refreshStatus();
         }

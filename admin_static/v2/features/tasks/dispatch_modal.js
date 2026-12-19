@@ -240,15 +240,35 @@ export function openDispatchModal(options = {}) {
           method: "POST",
           body: payload,
         });
+        const hasSingleTaskId = Boolean(res && typeof res.task_id === "string" && res.task_id.trim());
+        const hasMultiTaskIds = Boolean(
+          res &&
+          Array.isArray(res.task_ids) &&
+          res.task_ids.length > 0 &&
+          res.task_ids.every((id) => typeof id === "string" && id.trim())
+        );
+        if (!hasSingleTaskId && !hasMultiTaskIds) {
+          // 回执缺少 task_id / task_ids 时不得弹绿色成功提示
+          const msg = "派发回执缺失，结果未知，请刷新任务列表核实";
+          setError(msg);
+          if (toast && typeof toast.warn === "function") toast.warn(msg);
+          return false;
+        }
         if (toast) {
-          const msg = res && res.multi_model && Array.isArray(res.task_ids)
+          const msg = res.multi_model && hasMultiTaskIds
             ? `已派发 ${res.task_ids.length} 个任务：${res.task_ids.join(", ")}`
-            : `任务已派发：${(res && res.task_id) || title || preset}`;
+            : `任务已派发：${hasSingleTaskId ? res.task_id : res.task_ids.join(", ")}`;
           toast.success(msg);
         }
         if (typeof onDispatched === "function") onDispatched(res);
         return res;
       } catch (err) {
+        if (err && err.code === "INVALID_JSON_RESPONSE") {
+          const msg = "派发响应解析失败，结果未知，请刷新任务列表核实";
+          setError(msg);
+          if (toast && typeof toast.warn === "function") toast.warn(msg);
+          return false;
+        }
         setError((err && err.message) || "派发任务失败");
         return false;
       }

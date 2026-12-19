@@ -7,7 +7,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 #[cfg(windows)]
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
 
 // Win32 文件属性位常量
 #[cfg(windows)]
@@ -18,6 +20,8 @@ pub const FILE_ATTRIBUTE_OFFLINE: u32 = 0x0000_1000;
 pub const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x0004_0000;
 #[cfg(windows)]
 pub const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+#[cfg(windows)]
+pub const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 #[cfg(windows)]
 pub const CLOUD_PLACEHOLDER_MASK: u32 =
     FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
@@ -64,6 +68,28 @@ mod win32_reparse {
         c_alternate_file_name: [u16; 14],
     }
 
+    const FILE_ATTRIBUTE_TAG_INFO_CLASS: i32 = 9;
+
+    #[repr(C)]
+    struct FileAttributeTagInfo {
+        file_attributes: u32,
+        reparse_tag: u32,
+    }
+
+    #[repr(C)]
+    struct ByHandleFileInformation {
+        dw_file_attributes: u32,
+        ft_creation_time: FileTime,
+        ft_last_access_time: FileTime,
+        ft_last_write_time: FileTime,
+        dw_volume_serial_number: u32,
+        n_file_size_high: u32,
+        n_file_size_low: u32,
+        n_number_of_links: u32,
+        n_file_index_high: u32,
+        n_file_index_low: u32,
+    }
+
     #[link(name = "kernel32")]
     extern "system" {
         fn FindFirstFileW(
@@ -71,6 +97,54 @@ mod win32_reparse {
             lp_find_file_data: *mut Win32FindDataW,
         ) -> *mut c_void;
         fn FindClose(h_find_file: *mut c_void) -> i32;
+        fn GetFileInformationByHandle(
+            h_file: *mut c_void,
+            lp_file_information: *mut ByHandleFileInformation,
+        ) -> i32;
+        fn GetFileInformationByHandleEx(
+            h_file: *mut c_void,
+            file_information_class: i32,
+            lp_file_information: *mut c_void,
+            dw_buffer_size: u32,
+        ) -> i32;
+    }
+
+    /// 通过已打开句柄直接读取属性与 reparse tag，避免路径二次解析引入 TOCTOU。
+    pub(super) fn query_handle_reparse_tag(handle: *mut c_void) -> std::io::Result<Option<u32>> {
+        let mut info = FileAttributeTagInfo {
+            file_attributes: 0,
+            reparse_tag: 0,
+        };
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                handle,
+                FILE_ATTRIBUTE_TAG_INFO_CLASS,
+                (&mut info as *mut FileAttributeTagInfo).cast::<c_void>(),
+                std::mem::size_of::<FileAttributeTagInfo>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if (info.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+            Ok(Some(info.reparse_tag))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// 读取已打开句柄的卷序列号与文件索引（Windows 下等效 inode 身份）。
+    pub(super) fn query_handle_identity(handle: *mut c_void) -> std::io::Result<(u32, u32, u32)> {
+        let mut info: ByHandleFileInformation = unsafe { std::mem::zeroed() };
+        let ok = unsafe { GetFileInformationByHandle(handle, &mut info) };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok((
+            info.dw_volume_serial_number,
+            info.n_file_index_high,
+            info.n_file_index_low,
+        ))
     }
 
     /// 通过 Win32 FindFirstFileW 读取 WIN32_FIND_DATAW.dwReserved0 获取真实 reparse tag。
@@ -338,29 +412,46 @@ pub fn is_cloud_placeholder_path(path: &Path) -> bool {
     }
 }
 
-/// 直接检查路径是否为符号链接或 NTFS 联接点（不跟踪符号链接）：
-/// Windows 下先检查 FILE_ATTRIBUTE_REPARSE_POINT，再经 FindFirstFileW 读取 dwReserved0，
-/// 仅当 tag 为 IO_REPARSE_TAG_SYMLINK 或 IO_REPARSE_TAG_MOUNT_POINT 时返回 true，
-/// 避免误杀 OneDrive / ProjFS 的 IO_REPARSE_TAG_CLOUD* 合法文件。
+/// 直接检查路径是否为符号链接或 NTFS 联接点（不跟踪符号链接）。
+/// 与 `checked_reparse_point` 语义一致：元数据读取或 tag 查询失败时 fail-closed 返回 true。
 pub fn is_reparse_point_path(path: &Path) -> bool {
-    let meta = match fs::symlink_metadata(path) {
-        Ok(m) => m,
-        Err(_) => return false,
-    };
+    !matches!(checked_reparse_point(path), Ok(false))
+}
+
+/// 打开文件时不跟随重解析点（Windows 使用 `FILE_FLAG_OPEN_REPARSE_POINT`）。
+pub fn open_no_follow(path: &Path) -> std::io::Result<fs::File> {
     #[cfg(windows)]
     {
-        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) == 0 {
-            return false;
-        }
-        match win32_reparse::query_reparse_tag(path) {
-            Some(tag) => is_link_or_mount_reparse_tag(tag),
-            None => is_reparse_from_meta(&meta),
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)
+    }
+    #[cfg(not(windows))]
+    {
+        fs::File::open(path)
+    }
+}
+
+/// 直接基于已打开句柄校验是否为 symlink/mount point，查询失败时返回 Err（fail-closed）。
+pub fn checked_handle_is_reparse(file: &fs::File) -> std::io::Result<bool> {
+    #[cfg(windows)]
+    {
+        match win32_reparse::query_handle_reparse_tag(file.as_raw_handle())? {
+            Some(tag) => Ok(is_link_or_mount_reparse_tag(tag)),
+            None => Ok(false),
         }
     }
     #[cfg(not(windows))]
     {
-        is_reparse_from_meta(&meta)
+        Ok(is_reparse_from_meta(&file.metadata()?))
     }
+}
+
+/// 返回 Windows 已打开句柄的唯一文件身份（卷序列号, file_index_high, file_index_low）。
+#[cfg(windows)]
+pub fn handle_identity(file: &fs::File) -> std::io::Result<(u32, u32, u32)> {
+    win32_reparse::query_handle_identity(file.as_raw_handle())
 }
 
 /// Unlike the compatibility bool API, metadata errors are distinct from false.
@@ -581,10 +672,30 @@ mod tests {
     }
 
     #[test]
-    fn test_is_reparse_point_path_false_for_regular_dir_and_missing_path() {
+    fn test_is_reparse_point_path_fail_closed_for_missing_path() {
         let tmp = std::env::temp_dir();
         assert!(!is_reparse_point_path(&tmp));
-        assert!(!is_reparse_point_path(&tmp.join("__nonexistent_gw_core_reparse_test__")));
+        // 查询失败时 fail-closed 返回 true，与 checked_reparse_point 保持一致
+        assert!(is_reparse_point_path(&tmp.join("__nonexistent_gw_core_reparse_test__")));
+    }
+
+    #[test]
+    fn test_open_no_follow_and_handle_checks_on_regular_file() {
+        let path = std::env::temp_dir().join(format!(
+            "gw_core_handle_chk_{}.txt",
+            std::process::id()
+        ));
+        fs::write(&path, b"hello").unwrap();
+        let f = open_no_follow(&path).expect("open regular file");
+        assert_eq!(checked_handle_is_reparse(&f).unwrap(), false);
+        #[cfg(windows)]
+        {
+            let id1 = handle_identity(&f).unwrap();
+            let id2 = handle_identity(&f).unwrap();
+            assert_eq!(id1, id2);
+        }
+        drop(f);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

@@ -151,7 +151,6 @@ FORBIDDEN_EXACT_PATHS = frozenset({
     # 仅限作者本机开发仓使用的双仓同步工具与测试，不进入开源发布包
     "scripts/sync-to-runtime.cmd",
     "scripts/sync-to-runtime.ps1",
-    "scripts/sync-to-runtime.py",
     "scripts/sync_to_runtime.py",
     *(f"tests/{name}.py" for name in PRIVATE_ONLY_MODULES),
 })

@@ -151,6 +151,119 @@ class TestAdminV2F2Monitor(unittest.TestCase):
             test_as_module=True,
         )
 
+    def test_tail_drawer_transient_error_keeps_offset_and_backs_off(self) -> None:
+        """瞬时读错时保留 offset、不重复弹 error toast，并按有界退避重试直至恢复或关闭。"""
+        run_esm_vm(
+            """
+            import { createTailDrawer } from "./features/monitor/tail_drawer.js";
+            import { qs } from "./core/dom.js";
+
+            const env = globalThis.__ESM_ENV__;
+            const assert = globalThis.__ESM_ASSERT__;
+            const calls = [];
+            const errors = [];
+            let attempt = 0;
+
+            globalThis.fetch = async (url) => {
+              const sp = new URLSearchParams(url.split("?")[1] || "");
+              const off = Number(sp.get("offset") || 0);
+              calls.push(off);
+              attempt += 1;
+              if (attempt === 1) {
+                return {
+                  status: 200,
+                  ok: true,
+                  async json() {
+                    return { ok: true, state: "running", next_offset: 64, total_bytes: 64, eof: false, lines: ["line 1"] };
+                  },
+                };
+              }
+              if (attempt === 2 || attempt === 3) {
+                const status = attempt === 2 ? 500 : 502;
+                return {
+                  status,
+                  ok: false,
+                  async json() { return { ok: false, code: `HTTP_${status}`, error: `boom ${status}` }; },
+                };
+              }
+              return {
+                status: 200,
+                ok: true,
+                async json() {
+                  return { ok: true, state: "completed", next_offset: 128, total_bytes: 128, eof: true, lines: ["line recovered"] };
+                },
+              };
+            };
+
+            const container = env.document.createElement("div");
+            env.body.appendChild(container);
+            const drawer = createTailDrawer({
+              toast: { error: (m) => errors.push(m), success: () => {} },
+              pollIntervalMs: 30,
+            });
+            drawer.mount(container);
+            drawer.open({ job_id: "job_retry_1", state: "running", channel: "gemini" });
+            await env.flushMicrotasks(10);
+            assert.deepEqual(calls, [0]);
+            assert.strictEqual(drawer.getState().offset, 64);
+
+            // 首次 500：保留 offset=64，仅弹一次错误提示，并按 2x (60ms) 退避
+            await env.clock.advance(35);
+            await env.flushMicrotasks(10);
+            assert.deepEqual(calls, [0, 64]);
+            assert.strictEqual(drawer.getState().offset, 64);
+            assert.strictEqual(errors.length, 1);
+
+            // 30ms 内不应重拉（60ms 退避生效）
+            await env.clock.advance(30);
+            await env.flushMicrotasks(10);
+            assert.strictEqual(calls.length, 2);
+
+            // 到 65ms 触发第 3 次（502）：保留 offset=64，不重复弹窗，并按 4x (120ms) 退避
+            await env.clock.advance(35);
+            await env.flushMicrotasks(10);
+            assert.deepEqual(calls, [0, 64, 64]);
+            assert.strictEqual(drawer.getState().offset, 64);
+            assert.strictEqual(errors.length, 1);
+
+            // 90ms 内不应重拉（120ms 退避生效）
+            await env.clock.advance(90);
+            await env.flushMicrotasks(10);
+            assert.strictEqual(calls.length, 3);
+
+            // 到 125ms 触发第 4 次恢复并到达 eof
+            await env.clock.advance(35);
+            await env.flushMicrotasks(10);
+            assert.deepEqual(calls, [0, 64, 64, 64]);
+            assert.strictEqual(drawer.getState().offset, 128);
+            assert.strictEqual(drawer.getState().eof, true);
+            assert.ok(qs('[data-testid="tail-viewport"]', container).textContent.includes("line recovered"));
+
+            // EOF 后停止轮询
+            await env.clock.advance(500);
+            await env.flushMicrotasks(10);
+            assert.strictEqual(calls.length, 4);
+
+            // 验证关闭抽屉会取消退避重试定时器
+            attempt = 0;
+            calls.length = 0;
+            drawer.open({ job_id: "job_retry_2", state: "running", channel: "gemini" });
+            await env.flushMicrotasks(10);
+            await env.clock.advance(35);
+            await env.flushMicrotasks(10);
+            assert.deepEqual(calls, [0, 64]);
+            drawer.close();
+            await env.clock.advance(500);
+            await env.flushMicrotasks(10);
+            assert.strictEqual(calls.length, 2);
+
+            drawer.destroy();
+            env.assertNoLeaks();
+            """,
+            base_dir=V2_DIR,
+            test_as_module=True,
+        )
+
     def test_tail_drawer_incremental_offset_freeze_and_eof(self) -> None:
         """Tail 抽屉增量 offset -> next_offset 拉取、联动 freezeManager 暂停/恢复、清空复制与 eof 停止轮询。"""
         contracts = load_admin_api_contracts()

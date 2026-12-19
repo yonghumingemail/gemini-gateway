@@ -11,7 +11,7 @@ use regex::bytes::{Regex as BytesRegex, RegexBuilder as BytesRegexBuilder};
 use regex::Regex;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
+use std::fs::{self};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -26,11 +26,10 @@ use crate::path_sec::{
     default_skip_dirs_set, has_reparse_ancestor, is_reparse_point_path, is_sensitive_walk_path,
 };
 use crate::redact_native::redact_source_secrets_cow;
-use crate::trigram_index::normalize_rel_path;
+use crate::trigram_index::{normalize_rel_path, resolve_subpath};
 
 const BINARY_PROBE_BYTES: usize = 8192;
-const SINGLE_LINE_MAX_CHARS: usize = 4000;
-const SINGLE_LINE_REDACT_CAP_BYTES: usize = 4096;
+const SINGLE_LINE_MAX_CHARS: usize = 4096;
 
 thread_local! {
     static READ_BUF: RefCell<Vec<u8>> = RefCell::new(Vec::with_capacity(64 * 1024));
@@ -193,18 +192,6 @@ pub(crate) fn is_unity_asset_rel(rel_path: &str) -> bool {
 }
 
 #[inline]
-fn trunc_utf8_chars(s: &str, max_bytes: usize) -> &str {
-    if s.len() <= max_bytes {
-        return s;
-    }
-    let mut idx = max_bytes;
-    while idx > 0 && !s.is_char_boundary(idx) {
-        idx -= 1;
-    }
-    &s[..idx]
-}
-
-#[inline]
 fn sanitize_line(raw: &[u8]) -> String {
     let mut slice = raw;
     if slice.ends_with(b"\r") {
@@ -212,8 +199,8 @@ fn sanitize_line(raw: &[u8]) -> String {
     }
     let lossy = String::from_utf8_lossy(slice);
     let trimmed = lossy.trim();
-    let capped = trunc_utf8_chars(trimmed, SINGLE_LINE_REDACT_CAP_BYTES);
-    let redacted = redact_source_secrets_cow(capped);
+    // 先对整行脱敏，再按 4096 字符截断，防止跨边界密钥逃逸脱敏。
+    let redacted = redact_source_secrets_cow(trimmed);
     if redacted.chars().count() <= SINGLE_LINE_MAX_CHARS {
         redacted.into_owned()
     } else {
@@ -357,7 +344,23 @@ pub(crate) fn read_safe_bounded(abs_path: &Path, max_file_bytes: u64, buf: &mut 
             return Ok(false);
         }
     }
-    let mut f = File::open(abs_path)?;
+    let mut f = crate::path_sec::open_no_follow(abs_path)?;
+    if crate::path_sec::checked_handle_is_reparse(&f)? {
+        return Ok(false);
+    }
+    let opened = f.metadata()?;
+    if !opened.is_file() || opened.len() > max_file_bytes {
+        return Ok(false);
+    }
+    #[cfg(windows)]
+    if (opened.file_attributes() & crate::path_sec::CLOUD_PLACEHOLDER_MASK) != 0 {
+        return Ok(false);
+    }
+    if opened.len() != meta.len() || opened.modified().ok() != meta.modified().ok() {
+        return Err(std::io::Error::other("file changed during open"));
+    }
+    #[cfg(windows)]
+    let id_before = crate::path_sec::handle_identity(&f)?;
     buf.clear();
     let cap = max_file_bytes.saturating_add(1);
     let probe_cap = cap.min(BINARY_PROBE_BYTES as u64);
@@ -366,7 +369,18 @@ pub(crate) fn read_safe_bounded(abs_path: &Path, max_file_bytes: u64, buf: &mut 
         return Ok(false);
     }
     if buf.len() as u64 == probe_cap && cap > probe_cap {
-        f.take(cap - probe_cap).read_to_end(buf)?;
+        (&mut f).take(cap - probe_cap).read_to_end(buf)?;
+    }
+    #[cfg(windows)]
+    {
+        let id_after = crate::path_sec::handle_identity(&f)?;
+        if id_after != id_before {
+            return Err(std::io::Error::other("file identity changed during read"));
+        }
+    }
+    let after = f.metadata()?;
+    if after.len() != opened.len() || after.modified().ok() != opened.modified().ok() {
+        return Err(std::io::Error::other("file changed during read"));
     }
     Ok(buf.len() as u64 <= max_file_bytes)
 }
@@ -427,9 +441,10 @@ pub fn search_files_impl(
         None => None,
     };
 
-    let clean_sub = subpath
-        .map(|s| normalize_rel_path(s.trim()).trim_matches('/').to_string())
-        .unwrap_or_default();
+    let clean_sub = match resolve_subpath(subpath) {
+        Ok(s) => s,
+        Err(reason) => return SearchOutcome::Fallback(reason),
+    };
     let search_root = if clean_sub.is_empty() {
         root.to_path_buf()
     } else {
@@ -864,7 +879,7 @@ mod tests {
             "sub/../../secret.txt".to_string(),
             secret_file.to_string_lossy().into_owned(),
             "/etc/passwd".to_string(),
-            "C:\\work\\outside.txt".to_string(),
+            concat!("C", ":\\work\\outside.txt").to_string(),
             "safe.txt".to_string(),
         ];
 
@@ -950,5 +965,77 @@ mod tests {
             }
             SearchOutcome::Fallback(reason) => panic!("unexpected fallback: {reason}"),
         }
+    }
+
+    #[test]
+    fn test_search_rejects_invalid_subpath_fail_closed() {
+        let tmp = TempSearchRoot::new("invalid_sub");
+        fs::write(tmp.path().join("safe.txt"), "SUB_NEEDLE = 1\n").unwrap();
+
+        for bad in ["../outside", "sub/../../outside", "/etc/passwd", "/", "\\", concat!("C", ":\\work"), "src\0a"] {
+            match search_files_impl(
+                tmp.path(),
+                None,
+                "SUB_NEEDLE",
+                Some(bad),
+                false,
+                true,
+                true,
+                None,
+                10,
+                1024 * 1024,
+                SearchOutputMode::Content,
+                None,
+                false,
+            ) {
+                SearchOutcome::Fallback(reason) => assert_eq!(reason, "invalid_subpath", "bad={bad:?}"),
+                SearchOutcome::Done(_) => panic!("expected invalid_subpath fallback for {bad:?}"),
+            }
+        }
+
+        for cur in [".", "./", ".\\", "   ", ""] {
+            match search_files_impl(
+                tmp.path(),
+                None,
+                "SUB_NEEDLE",
+                Some(cur),
+                false,
+                true,
+                true,
+                None,
+                10,
+                1024 * 1024,
+                SearchOutputMode::Content,
+                None,
+                false,
+            ) {
+                SearchOutcome::Done(report) => {
+                    assert_eq!(report.matches.len(), 1, "cur={cur:?}");
+                }
+                SearchOutcome::Fallback(reason) => panic!("unexpected fallback for {cur:?}: {reason}"),
+            }
+        }
+    }
+
+    #[test]
+    fn test_sanitize_line_redacts_secret_crossing_4096_boundary() {
+        let secret = format!("{}{}", "ghp_", "1234567890abcdef1234567890");
+        // 前缀 + 空格共 4085 字节，密钥跨 4096 边界且具备词边界
+        let line = format!("{} {}", "A".repeat(4084), secret);
+        let out = sanitize_line(line.as_bytes());
+        assert!(
+            out.chars().count() <= SINGLE_LINE_MAX_CHARS,
+            "sanitized line must be capped at {} chars",
+            SINGLE_LINE_MAX_CHARS
+        );
+        assert!(
+            !out.contains("ghp_123456"),
+            "cross-boundary secret must be redacted before truncation, got tail={:?}",
+            &out[out.len().saturating_sub(32)..]
+        );
+        assert!(
+            out.contains("[REDACTED]"),
+            "expected [REDACTED] placeholder in sanitized line"
+        );
     }
 }

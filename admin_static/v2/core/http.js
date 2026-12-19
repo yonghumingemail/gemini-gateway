@@ -116,12 +116,16 @@ export async function apiFetch(url, opts = {}) {
     });
 
     let payload = null;
-    try {
-      if (typeof res.json === "function") {
-        payload = await res.json();
+    let parseErr = null;
+    if (res.status !== 204) {
+      try {
+        if (typeof res.json === "function") {
+          payload = await res.json();
+        }
+      } catch (err) {
+        parseErr = err;
+        payload = null;
       }
-    } catch (_parseErr) {
-      payload = null;
     }
 
     if (res.status === 401) {
@@ -136,6 +140,16 @@ export async function apiFetch(url, opts = {}) {
       const code = (payload && payload.code) || `HTTP_${res.status || 500}`;
       const msg = (payload && payload.error) || `请求失败 (HTTP ${res.status})`;
       throw new ApiError(code, msg, res.status, payload);
+    }
+
+    if (parseErr) {
+      // 2xx（非 204）响应体无法解析为 JSON，不得静默返回 null 触发假成功
+      throw new ApiError(
+        "INVALID_JSON_RESPONSE",
+        `响应解析失败 (HTTP ${res.status})`,
+        res.status,
+        null
+      );
     }
 
     return payload;

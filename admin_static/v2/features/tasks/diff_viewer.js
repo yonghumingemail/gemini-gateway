@@ -15,6 +15,8 @@ export function parseUnifiedDiff(diffText) {
   let currentHunk = null;
   let oldLineNo = 0;
   let newLineNo = 0;
+  let oldRemaining = 0;
+  let newRemaining = 0;
 
   function ensureFile(fallbackPath = "(unknown)") {
     if (!currentFile) {
@@ -49,19 +51,25 @@ export function parseUnifiedDiff(diffText) {
       };
       files.push(currentFile);
       currentHunk = null;
+      oldRemaining = 0;
+      newRemaining = 0;
       continue;
     }
 
-    if (line.startsWith("--- ")) {
+    // hunk 正文尚未耗尽新/旧行数时，避免把删除的 `-- ` 或新增的 `++ ` 误判为文件头
+    const inHunkBody = currentHunk !== null && (oldRemaining > 0 || newRemaining > 0);
+
+    if (!inHunkBody && line.startsWith("--- ")) {
       const f = ensureFile();
       const p = line.slice(4).trim();
       if (p !== "/dev/null") {
         f.oldPath = p.startsWith("a/") ? p.slice(2) : p;
       }
+      currentHunk = null;
       continue;
     }
 
-    if (line.startsWith("+++ ")) {
+    if (!inHunkBody && line.startsWith("+++ ")) {
       const f = ensureFile();
       const p = line.slice(4).trim();
       if (p !== "/dev/null") {
@@ -69,24 +77,31 @@ export function parseUnifiedDiff(diffText) {
         f.newPath = clean;
         f.displayPath = clean;
       }
+      currentHunk = null;
       continue;
     }
 
-    const hunkMatch = HUNK_HEADER_RE.exec(line);
-    if (hunkMatch) {
-      const f = ensureFile();
-      oldLineNo = Number.parseInt(hunkMatch[1], 10);
-      newLineNo = Number.parseInt(hunkMatch[3], 10);
-      currentHunk = {
-        header: line,
-        oldStart: oldLineNo,
-        oldCount: hunkMatch[2] !== undefined ? Number.parseInt(hunkMatch[2], 10) : 1,
-        newStart: newLineNo,
-        newCount: hunkMatch[4] !== undefined ? Number.parseInt(hunkMatch[4], 10) : 1,
-        lines: [],
-      };
-      f.hunks.push(currentHunk);
-      continue;
+    if (!inHunkBody) {
+      const hunkMatch = HUNK_HEADER_RE.exec(line);
+      if (hunkMatch) {
+        const f = ensureFile();
+        oldLineNo = Number.parseInt(hunkMatch[1], 10);
+        newLineNo = Number.parseInt(hunkMatch[3], 10);
+        const oldCount = hunkMatch[2] !== undefined ? Number.parseInt(hunkMatch[2], 10) : 1;
+        const newCount = hunkMatch[4] !== undefined ? Number.parseInt(hunkMatch[4], 10) : 1;
+        oldRemaining = oldCount;
+        newRemaining = newCount;
+        currentHunk = {
+          header: line,
+          oldStart: oldLineNo,
+          oldCount,
+          newStart: newLineNo,
+          newCount,
+          lines: [],
+        };
+        f.hunks.push(currentHunk);
+        continue;
+      }
     }
 
     if (!currentHunk) {
@@ -102,6 +117,7 @@ export function parseUnifiedDiff(diffText) {
         newLine: newLineNo,
       });
       newLineNo += 1;
+      if (newRemaining > 0) newRemaining -= 1;
     } else if (line.startsWith("-")) {
       currentFile.deletions += 1;
       currentHunk.lines.push({
@@ -111,6 +127,7 @@ export function parseUnifiedDiff(diffText) {
         newLine: null,
       });
       oldLineNo += 1;
+      if (oldRemaining > 0) oldRemaining -= 1;
     } else if (line.startsWith("\\")) {
       currentHunk.lines.push({
         type: "meta",
@@ -128,6 +145,8 @@ export function parseUnifiedDiff(diffText) {
       });
       oldLineNo += 1;
       newLineNo += 1;
+      if (oldRemaining > 0) oldRemaining -= 1;
+      if (newRemaining > 0) newRemaining -= 1;
     }
   }
 

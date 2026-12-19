@@ -14,17 +14,6 @@ from path_guard import (
     is_protected_gateway_dir,
 )
 
-# 允许 git 在危险子命令前携带 -C / --git-dir / --work-tree / -c 全局参数（含引号值）
-_GIT_OPT_ARG = r"""(?:"[^"]*"|'[^']*'|\S+)"""
-_GIT_GLOBAL_OPTS = (
-    r"(?:\s+(?:"
-    rf"-C(?:\s+{_GIT_OPT_ARG}|{_GIT_OPT_ARG})"
-    rf"|--git-dir(?:={_GIT_OPT_ARG}|\s+{_GIT_OPT_ARG})"
-    rf"|--work-tree(?:={_GIT_OPT_ARG}|\s+{_GIT_OPT_ARG})"
-    rf"|-c(?:\s+{_GIT_OPT_ARG}|{_GIT_OPT_ARG})"
-    r"))*"
-)
-
 # 极简防误操作拒绝表（定位为防误操作而非 OS 沙箱）
 _ACCIDENT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
@@ -46,23 +35,6 @@ _PS_COMMAND_FLAG_RE = re.compile(
     r"(?i)\s[-/](?:c|co|com|comm|comma|comman|command)\s+(.+)$"
 )
 _PS_REC_FLAG_RE = re.compile(r"(?i)(?:^|\s)-(?:r|re|rec|recu|recur|recurs|recurse)\b")
-_PS_FORCE_FLAG_RE = re.compile(r"(?i)(?:^|\s)-fo[a-z]*\b")
-_PS_DANGEROUS_TARGET_RE = re.compile(r"(?i)(?:[a-z]:[\\/]|\\\\|\*)")
-_GIT_GLOBAL_VALUE_OPTS = frozenset(
-    {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"}
-)
-_GIT_GLOBAL_BOOL_OPTS = frozenset({
-    "-p", "-P", "--paginate", "--no-pager", "--bare", "--no-replace-objects",
-    "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs",
-    "--no-optional-locks", "--no-lazy-fetch", "--no-advice",
-})
-_GIT_CONFIG_READONLY_FLAGS = frozenset(
-    {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--show-origin", "--show-scope"}
-)
-_GIT_CONFIG_WRITE_FLAGS = frozenset({
-    "--global", "--system", "--local", "--add", "--unset", "--unset-all",
-    "--replace-all", "--remove-section", "--rename-section",
-})
 _CMD_TOKEN_RE = re.compile(r'''"([^"]*)"|'([^']*)'|(\S+)''')
 _EXE_SUFFIXES = (".exe", ".cmd", ".bat", ".com")
 _DANGEROUS_GIT_CONFIG_KEYS = frozenset({
@@ -263,11 +235,6 @@ def _check_git_c_clause(cmd_name: str, norm_clause: str) -> str | None:
     return None
 
 
-def _check_git_dangerous_subcommand(cmd_name: str, norm_clause: str) -> str | None:
-    """个人本机开发模式放行日常 git push / reset --hard / clean -f / config 操作。"""
-    return None
-
-
 def resolve_exec_cwd(project_root: Path, cwd: str = "") -> Path:
     """解析并校验 run_command 的工作目录：严格限制在当前主项目根内，拦截 data* 与链接逃逸。"""
     real_root = Path(os.path.realpath(project_root))
@@ -342,7 +309,6 @@ def check_accident_guard(command: str) -> str | None:
             _check_rd_clause,
             _check_ps_remove_item,
             _check_git_c_clause,
-            _check_git_dangerous_subcommand,
         ):
             reason = checker(cmd_name, norm_clause)
             if reason:

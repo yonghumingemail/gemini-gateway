@@ -384,10 +384,11 @@ def build_routes(ctx: AdminContext) -> list[Route]:
         if req_channel.lower() == "all":
             req_channel = ""
         if req_channel:
-            # 直接尝试带 channel 调用，不接受 channel 的旧实现回退无参调用，彻底消除 inspect.signature 反射
             try:
                 res = await asyncio.to_thread(workflow_fn, task_id, channel=req_channel)
-            except TypeError:
+            except TypeError as exc:
+                if "channel" not in str(exc):
+                    raise
                 res = await asyncio.to_thread(workflow_fn, task_id)
         else:
             res = await asyncio.to_thread(workflow_fn, task_id)

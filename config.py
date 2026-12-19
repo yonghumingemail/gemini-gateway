@@ -810,21 +810,32 @@ def resolve_auto_kill_anomalies(data_dir: Path) -> bool:
 
 def _load_or_create_password(data_dir: Path) -> str:
     """口令必须跨重启保持稳定，否则已授权的客户端会被强制重新登录。
-    因此优先从磁盘读回，只有在文件不存在时才生成新口令并原子落盘。"""
+    因此优先从磁盘读回，仅在文件确实不存在时才生成新口令并原子落盘。"""
     cred_path = data_dir / "credentials.json"
-    if cred_path.exists():
-        try:
-            data = json.loads(cred_path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                pwd = data.get("login_password")
-                if pwd:
-                    return pwd
-        except (json.JSONDecodeError, UnicodeDecodeError, OSError):
-            pass  # 文件损坏时按“不存在”处理，重新生成，避免网关无法启动
+    try:
+        raw_text = cred_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        pwd = secrets.token_urlsafe(24)
+        _atomic_write_text(cred_path, json.dumps({"login_password": pwd}))
+        return pwd
+    except (UnicodeDecodeError, OSError) as exc:
+        _warn(f"读取 {cred_path} 失败，保留原文件不覆盖口令：{exc}")
+        raise
 
-    pwd = secrets.token_urlsafe(24)
-    _atomic_write_text(cred_path, json.dumps({"login_password": pwd}))
-    return pwd
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        _warn(f"解析 {cred_path} 失败，保留原文件不覆盖口令：{exc}")
+        raise
+
+    if isinstance(data, dict):
+        pwd = data.get("login_password")
+        if pwd:
+            return pwd
+
+    msg = f"{cred_path} 缺少有效的 login_password 字段，保留原文件不覆盖口令"
+    _warn(msg)
+    raise ValueError(msg)
 
 
 def _configured(local: dict, key: str):

@@ -132,6 +132,63 @@ class TestAdminV2Phase2Core(unittest.TestCase):
             },
         )
 
+    def test_http_2xx_invalid_json_throws_and_204_returns_null(self) -> None:
+        """2xx 非 204 响应 JSON 解析失败时应抛 INVALID_JSON_RESPONSE，204 正常返回 null。"""
+        run_esm_vm(
+            """
+            import { apiFetch, ApiError } from "./core/http.js";
+            const env = globalThis.__ESM_ENV__;
+            const assert = globalThis.__ESM_ASSERT__;
+
+            let json204Called = false;
+            globalThis.fetch = async (url) => {
+              if (url === "/admin/api/truncated") {
+                return {
+                  status: 200,
+                  ok: true,
+                  async json() { throw new SyntaxError("Unexpected end of JSON input"); },
+                };
+              }
+              if (url === "/admin/api/empty_204") {
+                return {
+                  status: 204,
+                  ok: true,
+                  async json() {
+                    json204Called = true;
+                    throw new SyntaxError("no content");
+                  },
+                };
+              }
+              if (url === "/admin/api/bad_500") {
+                return {
+                  status: 500,
+                  ok: false,
+                  async json() { throw new SyntaxError("html error page"); },
+                };
+              }
+              throw new Error(`unexpected ${url}`);
+            };
+
+            await assert.rejects(
+              () => apiFetch("/admin/api/truncated", { method: "POST", body: { x: 1 } }),
+              (err) => err instanceof ApiError && err.code === "INVALID_JSON_RESPONSE" && err.status === 200
+            );
+
+            const res204 = await apiFetch("/admin/api/empty_204", { method: "DELETE" });
+            assert.strictEqual(res204, null);
+            assert.strictEqual(json204Called, false);
+
+            await assert.rejects(
+              () => apiFetch("/admin/api/bad_500"),
+              (err) => err instanceof ApiError && err.code === "HTTP_500" && err.status === 500
+            );
+
+            env.assertNoLeaks();
+            """,
+            base_dir=V2_DIR,
+            test_as_module=True,
+        )
+
     def test_realtime_store_sse_resume_resync_and_401_stop(self) -> None:
         """store/realtime_store.js: fetch SSE 解析、Last-Event-ID 续传、resync 补拉、401 停重连与零泄漏。"""
         contracts = load_admin_api_contracts()

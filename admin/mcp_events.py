@@ -234,6 +234,8 @@ class ReviewEvents:
         self._jobs = {}
         self._handoffs = set()
         self._opening = {}
+        self._error_retries = {}
+        self._retry_timers = {}
         self._closed = False
         self.enabled = False
 
@@ -781,6 +783,11 @@ class ReviewEvents:
         }
 
     def _cancel_workers(self, sid, *, skip=None, caller=None):
+        for key, timer in tuple(self._retry_timers.items()):
+            if key[0] == sid and key != skip:
+                self._retry_timers.pop(key, None)
+                self._error_retries.pop(key, None)
+                timer.cancel()
         for key, job in tuple(self._jobs.items()):
             if key[0] == sid and key != skip and job is not caller:
                 self._handoffs.discard(job)
@@ -849,10 +856,43 @@ class ReviewEvents:
 
         await _commit(deactivate())
 
+    def _has_pending_for_retry(self, sid, attempt) -> bool:
+        try:
+            rec = self._read().get(sid)
+        except Exception:
+            # 持久化短暂不可读时保守视为仍有待投递项，避免停止后台恢复。
+            return True
+        if not rec:
+            return False
+        pending = rec.get("pending") or {}
+        return bool(pending) if attempt is None else (attempt in pending)
+
+    def _schedule_retry(self, sid, attempt):
+        key = sid, attempt
+        if self._closed or key in self._jobs or key in self._retry_timers:
+            return
+        count = self._error_retries.get(key, 0)
+        error_backoff = _BACKOFF[1:] if len(_BACKOFF) > 1 else (1,)
+        delay = error_backoff[min(count, len(error_backoff) - 1)]
+        self._error_retries[key] = count + 1
+        loop = asyncio.get_running_loop()
+
+        def retry_later():
+            if self._retry_timers.get(key) is handle:
+                del self._retry_timers[key]
+                if not self._closed:
+                    self._schedule(sid, attempt)
+
+        handle = loop.call_later(delay, retry_later, context=contextvars.Context())
+        self._retry_timers[key] = handle
+
     def _schedule(self, sid, attempt):
         key = sid, attempt
         if self._closed:
             return
+        pending_timer = self._retry_timers.pop(key, None)
+        if pending_timer is not None:
+            pending_timer.cancel()
         previous = self._jobs.get(key)
         if previous is not None:
             # Same key after an unsubscribe/resubscribe: a cancelling worker
@@ -862,20 +902,29 @@ class ReviewEvents:
             return
 
         async def run():
+            should_retry = False
             try:
                 if attempt is None:
                     await self._recover(sid)
                 else:
                     await self._deliver(sid, attempt)
+                self._error_retries.pop(key, None)
             except Exception:
                 # Leave pending entries durable, never propagate to write_file.
                 _delivery_log("recovery_error" if attempt is None else "delivery_error")
+                if not self._closed:
+                    should_retry = await asyncio.to_thread(self._has_pending_for_retry, sid, attempt)
+                    if not should_retry:
+                        self._error_retries.pop(key, None)
             finally:
                 # Release ordinary completions immediately. A handoff, however,
                 # waits for the task itself to finish, including cancellation cleanup.
                 job = asyncio.current_task()
-                if self._jobs.get(key) is job and job not in self._handoffs:
+                is_handoff = job in self._handoffs
+                if self._jobs.get(key) is job and not is_handoff:
                     del self._jobs[key]
+                if should_retry and not self._closed and not is_handoff and key not in self._jobs:
+                    self._schedule_retry(sid, attempt)
 
         def retired(job):
             # Also runs on cancellation before run() ever got to start.
@@ -900,6 +949,10 @@ class ReviewEvents:
 
     async def close(self):
         self._closed = True
+        for timer in tuple(self._retry_timers.values()):
+            timer.cancel()
+        self._retry_timers.clear()
+        self._error_retries.clear()
         jobs = tuple(self._jobs.values())
         for task in jobs:
             task.cancel()

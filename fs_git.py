@@ -425,7 +425,8 @@ def _dirty_pathspecs(entries, include_staged, sensitive_rels):
         if any(c in unstaged + staged for c in "RC") or " -> " in raw or raw.startswith('"') or "\\" in raw:
             return []
         if unstaged not in ("", "?") or (include_staged and staged not in ("", "?")):
-            path = raw.lstrip("./")
+            # 仅剥离单个 "./" 前缀，避免误伤 .editorconfig / .github 等根目录点文件
+            path = raw.removeprefix("./")
             if path and path not in sensitive_rels:
                 specs.append(f":(literal){path}")
     return specs
