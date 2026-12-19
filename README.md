@@ -4,6 +4,7 @@
 
 ![Windows x64](https://img.shields.io/badge/platform-Windows_x64-blue) ![MCP](https://img.shields.io/badge/protocol-MCP-green) ![MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
+重点：如果在gemini网页端使用，一定要在任务模式中使用，不要在对话模式中使用
 **Gemini Gateway** 是一套轻量级本机 **MCP 网关解决方案**，让支持远程 MCP 的网页端与客户端 Agent（如 **Gemini 网页端**、**AWS Quick** 等）直接获得安全读写本机项目文件的能力，无需把整个代码仓库打包上传；同时可与 **ChatGPT / Dot** 及本机 CLI 工具协同编排。
 
 - **纯官方标准技术路线，0 逆向、0 额外风控风险**：完全基于各平台官方开放的**标准远程 MCP 协议与 OAuth 授权机制**接入，不逆向私有接口、不抓取或劫持账号 Cookie、不模拟网页操作、不绕过官方计费与限额策略，合规复用既有会话，避免非官方外挂带来的封号与风控隐患。
