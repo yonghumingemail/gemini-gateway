@@ -4,9 +4,14 @@
 
 ![Windows x64](https://img.shields.io/badge/platform-Windows_x64-blue) ![MCP](https://img.shields.io/badge/protocol-MCP-green) ![MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-Give Gemini or ChatGPT / Dot access to a local project you choose without uploading the whole repository. One Windows process serves two MCP channels. File writes, shell commands and local agent dispatch have separate controls. **Windows x64 is the tier-one platform.** The open-source edition uses remote MCP and a local admin console; no browser extension or Native Host is required.
+**Gemini Gateway** is a lightweight local **MCP gateway solution** that gives remote-MCP-capable web and client agents (such as **Gemini Web**, **ChatGPT / Dot**, and **AWS Quick**) secure read/write access to local project files without uploading the entire repository.
 
-This independent community project is not an official product of, affiliated with, or endorsed by Google, OpenAI or the Model Context Protocol (MCP) project. Names and trademarks, including Google Gemini and OpenAI ChatGPT, belong to their respective owners. MCP identifies the protocol used here.
+- **Zero extra harness subscription quota consumption**: Reuse your existing web and client sessions directly. One Windows process serves two MCP channels (`/mcp`, `/gpt/mcp`), with separate per-project controls for file writes, shell commands, and local agent dispatch.
+- **Built-in multi-agent workflows & task orchestration**: Ships with multi-team workflow presets (`dual-team` / `gemini-team`), **ChatGPT Dot cross-channel review/handoff**, and **local CLI task dispatch** (with multi-model fan-out and same-write-domain serialization), letting you combine web controllers, Dot, and local CLI tools on complex tasks.
+- **AWS Quick + Opus 5.5 (`smart` tier) ready**: Connect AWS Quick to this gateway to read and write local project files directly with **Opus 5.5 (`smart` tier)**. New AWS Quick accounts include **10 hours of usage quota** (counted by active usage time rather than a 10-hour wall-clock window; subject to current official terms), enabling low-cost, high-quality local coding workflows.
+- **Ready out of the box**: **Windows x64 is the tier-one platform.** The open-source edition works over standard remote MCP and a local loopback admin console (`127.0.0.1:8788/admin`); no browser extension or Native Host is required.
+
+This independent community project is not an official product of, affiliated with, or endorsed by Google, OpenAI, AWS, or the Model Context Protocol (MCP) project. Names and trademarks, including Google Gemini, OpenAI ChatGPT, and AWS Quick, belong to their respective owners. MCP identifies the protocol used here.
 
 ## Start with the Windows release
 

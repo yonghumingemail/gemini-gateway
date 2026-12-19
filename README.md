@@ -4,9 +4,14 @@
 
 ![Windows x64](https://img.shields.io/badge/platform-Windows_x64-blue) ![MCP](https://img.shields.io/badge/protocol-MCP-green) ![MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-在 Gemini 或 ChatGPT / Dot 里读你选定的本机项目，不用把整个仓库上传。一个 Windows 进程提供两个 MCP 通道；写文件、运行命令、派发本地任务按需授权。**Windows x64 是一级支持平台**。开源版通过远程 MCP 和本机管理台工作，不需要浏览器扩展或 Native Host。
+**Gemini Gateway** 是一套轻量级本机 **MCP 网关解决方案**，让支持远程 MCP 的网页端与客户端 Agent（如 **Gemini 网页端**、**ChatGPT / Dot**、**AWS Quick** 等）直接获得安全读写本机项目文件的能力，无需把整个代码仓库打包上传。
 
-这是独立的社区项目，非 Google、OpenAI 或 Model Context Protocol（MCP）项目的官方产品，未获上述各方背书。Google Gemini、OpenAI ChatGPT 等名称和商标归各自权利人所有；MCP 指本项目使用的协议。
+- **Harness 端 0 额外订阅额度消耗**：直接复用你已有的网页端与客户端会话，一个 Windows 进程提供两个 MCP 通道（`/mcp`、`/gpt/mcp`），文件写入、命令执行与任务派发均按项目粒度按需授权。
+- **内置多端协作与任务编排**：自带多端团队工作流（`dual-team` / `gemini-team`）、**ChatGPT Dot 跨端审查/派发**与**本机 CLI 工具任务派发**（支持多模型扇出与同写域互斥保护），可自由组合网页端主控、Dot 与本地 CLI 工具协同推进复杂开发任务。
+- **AWS Quick + Opus 5.5（`smart` 档位）联动**：AWS Quick 接入本网关后，可直接调用 **Opus 5.5（`smart` 档位）** 读写本机项目代码；AWS Quick 账号注册即赠 **10 小时使用额度**（按实际使用时长扣减，非注册后限时 10 小时，具体以官方最新政策为准），可低成本体验高质量的本地代码协作。
+- **开箱即用**：**Windows x64 是一级支持平台**；开源版通过标准远程 MCP 协议与本机回环管理台（`127.0.0.1:8788/admin`）工作，不需要浏览器扩展或 Native Host。
+
+这是独立的社区项目，非 Google、OpenAI、AWS 或 Model Context Protocol（MCP）项目的官方产品，未获上述各方背书。Google Gemini、OpenAI ChatGPT、AWS Quick 等名称和商标归各自权利人所有；MCP 指本项目使用的协议。
 
 ## 发行包：三步启动
 
