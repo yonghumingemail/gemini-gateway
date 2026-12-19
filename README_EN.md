@@ -4,10 +4,10 @@
 
 ![Windows x64](https://img.shields.io/badge/platform-Windows_x64-blue) ![MCP](https://img.shields.io/badge/protocol-MCP-green) ![MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**Gemini Gateway** is a lightweight local **MCP gateway solution** that gives remote-MCP-capable web and client agents (such as **Gemini Web**, **ChatGPT / Dot**, and **AWS Quick**) secure read/write access to local project files without uploading the entire repository.
+**Gemini Gateway** is a lightweight local **MCP gateway solution** that gives remote-MCP-capable web and client agents (such as **Gemini Web** and **AWS Quick**) secure read/write access to local project files without uploading the entire repository, while coordinating with **ChatGPT / Dot** and local CLI tools.
 
 - **Zero extra harness subscription quota consumption**: Reuse your existing web and client sessions directly. One Windows process serves two MCP channels (`/mcp`, `/gpt/mcp`), with separate per-project controls for file writes, shell commands, and local agent dispatch.
-- **Built-in multi-agent workflows & task orchestration**: Ships with multi-team workflow presets (`dual-team` / `gemini-team`), **ChatGPT Dot cross-channel review/handoff**, and **local CLI task dispatch** (with multi-model fan-out and same-write-domain serialization), letting you combine web controllers, Dot, and local CLI tools on complex tasks.
+- **Built-in multi-agent workflows & task orchestration**: Ships with multi-team workflow presets (`dual-team` / `gemini-team`), **ChatGPT / Dot cross-channel review & handoff**, and **local CLI task dispatch** (with multi-model fan-out and same-write-domain serialization), letting you combine web controllers, Dot, and local CLI tools on complex tasks.
 - **AWS Quick + Opus 5.5 (`smart` tier) ready**: Connect AWS Quick to this gateway to read and write local project files directly with **Opus 5.5 (`smart` tier)**. New AWS Quick accounts include **10 hours of usage quota** (counted by active usage time rather than a 10-hour wall-clock window; subject to current official terms), enabling low-cost, high-quality local coding workflows.
 - **Ready out of the box**: **Windows x64 is the tier-one platform.** The open-source edition works over standard remote MCP and a local loopback admin console (`127.0.0.1:8788/admin`); no browser extension or Native Host is required.
 
