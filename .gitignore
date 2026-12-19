@@ -1,0 +1,87 @@
+# === 绝不提交：本机凭据、OAuth Token、审计与作业目录 ===
+data/
+data-gpt/
+config.local.json
+config.local.json.*
+projects.json.lock
+.env
+.env.*
+.release_forbidden_terms
+# 与 gw_core/shared_rules.json 的凭据名、前缀、后缀和子路径保持一致
+.credentials.json
+.git-credentials
+.netrc
+.npmrc
+.pypirc
+auth.json
+credentials.json
+oauth_creds.json
+refresh_tokens.json
+review_bridge.token
+tokens.json
+id_dsa*
+id_ecdsa*
+# 同时覆盖 id_ed25519_sk
+id_ed25519*
+id_rsa*
+*.jks
+*.key
+*.keystore
+*.p12
+*.p8
+*.pem
+*.pfx
+*.ppk
+**/.aws/credentials
+**/.docker/config.json
+**/.git/config
+**/.kube/config
+
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite*
+
+# === 本机虚拟环境与打包产物 ===
+.venv/
+venv/
+native-host/gw_host.exe
+native-host/build/
+dist/
+wheelhouse/
+*.pyd
+*.whl
+.coverage
+htmlcov/
+*.spec
+# 由 register.ps1 就地改写（含本机 exe 绝对路径与真实扩展 ID），提交模板 .example 即可
+native-host/com.gemini_gateway.host.json
+native-host/*.gemini_gateway.json
+
+# === Python 缓存与临时文件 ===
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.tmp
+*.bak
+*.log
+*.log.*
+
+# === 本机临时工作目录 ===
+.prompts/
+.agent_workspace/
+.smart-orchestration/
+# 仅忽略根目录的本机团队，保留随仓 Skill 的团队模板
+/teams/
+.codewhale/
+
+# === 本机运行时状态（含绝对路径，勿入库）===
+projects.json
+GEMINI_TASK.md
+# 本机运行时状态产物（如 ext_stamp 等，由网关 / check.ps1 自动生成，绝不入库）
+runtime/
+
+# === Rust 构建产物（Cargo 生成的 target 目录，含数百 MB 二进制，源码与 Cargo 清单才入库）===
+target/

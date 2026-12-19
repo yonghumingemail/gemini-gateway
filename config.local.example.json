@@ -1,0 +1,33 @@
+{
+  "host": "127.0.0.1",
+  "port": 8787,
+  "_comment_public_base_url": "填 https://<MagicDNS 名>，不带 /gpt。",
+  "public_base_url": "",
+  "allowed_public_origins": [
+    "https://gemini.google.com",
+    "https://chatgpt.com"
+  ],
+  "_comment_allowed_extension_ids": "仅在启用可选浏览器扩展 / Native Host 时使用；未配置环境变量且此列表为空时，仅作只读兜底读取本机 Native Host 清单（若已安装）中的扩展 ID，开源版不依赖扩展。",
+  "allowed_extension_ids": [],
+  "allowed_redirect_hosts": [
+    "oauth-redirect.googleusercontent.com",
+    "gemini.google.com",
+    "chatgpt.com",
+    "localhost",
+    "127.0.0.1",
+    "::1"
+  ],
+  "sync_wait_s": 12,
+  "poll_wait_max_s": 30,
+  "_comment_job_timeout_max_s": "0 表示不设硬上限。各通道已保存的超时设置优先于此值。",
+  "job_timeout_max_s": 0,
+  "max_channel_concurrent": 8,
+  "max_global_concurrent": 10,
+  "enable_dispatch": false,
+  "_comment_auto_arm_exec": "false 沿用通道已保存的状态。要强制关闭，请设 GATEWAY_EXEC_ARMED=0。",
+  "auto_arm_exec": false,
+  "allow_self_dispatch": false,
+  "allow_self_edit": false,
+  "_comment_agent_presets": "在此登记本机 CLI 预设（可设 model_flag / default_model / default_models；/admin「CLI 预设」仅支持查看、测试连通、刷新模型与删除）。派发任务还需开启 enable_dispatch。",
+  "agent_presets": {}
+}

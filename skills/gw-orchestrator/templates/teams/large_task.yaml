@@ -1,0 +1,10 @@
+{
+  "name": "large_task",
+  "description": "主代理先组织宏观拆波，再按波推进规划、执行和独立审查。同波写域互斥，当前波通过宿主验收后再进入下一波；停止或关闭对话后不续派。",
+  "stages": [
+    {"role": "macro_planner", "readonly": true, "parallel": false},
+    {"role": "planner", "readonly": true, "parallel": false},
+    {"role": "executor", "readonly": false, "parallel": true},
+    {"role": "reviewer", "readonly": true, "parallel": true}
+  ]
+}

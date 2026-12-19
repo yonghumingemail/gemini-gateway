@@ -1,0 +1,278 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-test-and-export-gate:
+    name: Windows x64 (CPython 3.12) Test & Export Whitelist Gate
+    timeout-minutes: 45
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Preserve raw LF line endings for gw_core byte fidelity
+        run: git config --global core.autocrlf false
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install CPython 3.12
+        run: uv python install 3.12
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gw_core
+
+      - name: Create .venv and install dependencies + maturin
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv venv .venv --python 3.12
+          uv pip install --python .venv\Scripts\python.exe -r requirements.txt "maturin>=1.7,<2.0"
+
+      - name: Build gw_core (release, locked) and verify native_build gate
+        env:
+          PYO3_PYTHON: ${{ github.workspace }}\.venv\Scripts\python.exe
+          VIRTUAL_ENV: ${{ github.workspace }}\.venv
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          .\.venv\Scripts\maturin.exe develop --manifest-path gw_core\Cargo.toml --release --locked
+          .\.venv\Scripts\python.exe -B native_build.py --check
+
+      - name: Prepare exact export under test on Windows
+        env:
+          # 可选：在 GitHub Secrets 配置私有禁止词条（逗号/换行分隔），留空则仅执行内置公开脱敏规则
+          GW_EXPORT_FORBIDDEN_TERMS: ${{ secrets.GW_EXPORT_FORBIDDEN_TERMS }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $exportDir = Join-Path $env:RUNNER_TEMP "gw-release-export-ci"
+          .\.venv\Scripts\python.exe -B scripts\export_release_tree.py `
+            --ref HEAD `
+            --output $exportDir `
+            --overwrite
+
+      - name: Run single-source public regression test suite
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $exportDir = Join-Path $env:RUNNER_TEMP "gw-release-export-ci"
+          $workspaceVenv = (Resolve-Path ".venv").Path
+          $exportVenv = Join-Path $exportDir ".venv"
+          $exportGit = Join-Path $exportDir ".git"
+          $py = Join-Path $workspaceVenv "Scripts\python.exe"
+          try {
+            # test_architecture_guards.py 在 ROOT 下运行 git ls-files；对导出树建临时只读索引以审计导出产物
+            git -C $exportDir init -q
+            git -C $exportDir add -A
+            # native_build.py 要求 gw_core 归属 ROOT\.venv；通过目录联接复用构建好的 .venv，不弱化生产校验
+            New-Item -ItemType Junction -Path $exportVenv -Target $workspaceVenv | Out-Null
+            Push-Location $exportDir
+            try {
+              & $py -B scripts\run_public_tests.py -v
+            } finally {
+              Pop-Location
+            }
+          } finally {
+            if (Test-Path -LiteralPath $exportVenv) {
+              # 仅删除目录联接本身，避免误删开发仓 .venv 内容
+              [IO.Directory]::Delete($exportVenv)
+            }
+            if (Test-Path -LiteralPath $exportGit) {
+              Remove-Item -LiteralPath $exportGit -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+
+  rust-test-and-clippy:
+    timeout-minutes: 35
+    name: Rust Unit Tests & Clippy (-D warnings)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Preserve raw LF line endings for gw_core byte fidelity
+        run: git config --global core.autocrlf false
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install CPython 3.12 for PyO3 test linking
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv python install 3.12
+          uv venv .venv --python 3.12
+
+      - name: Install Rust toolchain with clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            gw_core
+            native-host/gw_host_rs
+
+      - name: Run cargo test and cargo clippy (-D warnings)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:PYO3_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
+          cargo test --manifest-path gw_core\Cargo.toml --locked
+          cargo clippy --manifest-path gw_core\Cargo.toml --locked --all-targets -- -D warnings
+          if (Test-Path -LiteralPath native-host\gw_host_rs\Cargo.toml) {
+            cargo test --manifest-path native-host\gw_host_rs\Cargo.toml --locked
+            cargo clippy --manifest-path native-host\gw_host_rs\Cargo.toml --locked --all-targets -- -D warnings
+          } else {
+            Write-Host "native-host/gw_host_rs not present in public export tree; skipping gw_host checks."
+          }
+
+  js-syntax-gate:
+    name: JavaScript Syntax and Portable Export Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Audit clean release tree from this commit
+        shell: bash
+        env:
+          # 可选：在 GitHub Secrets 配置私有禁止词条（逗号/换行分隔），避免将内部词条写入公开仓库
+          GW_EXPORT_FORBIDDEN_TERMS: ${{ secrets.GW_EXPORT_FORBIDDEN_TERMS }}
+        run: |
+          set -eu
+          python -B scripts/export_release_tree.py --ref HEAD --output "$RUNNER_TEMP/export"
+          python -B scripts/export_release_tree.py --audit-only "$RUNNER_TEMP/export" --json
+
+      - name: Check syntax of all JavaScript files
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $roots = @('admin_static', 'tests', 'extension') | Where-Object { Test-Path -LiteralPath $_ }
+          $files = @(Get-ChildItem -Path $roots -Recurse -File -Include '*.js','*.mjs' | Sort-Object FullName)
+          if ($files.Count -eq 0) { throw "No JavaScript files found to syntax-check." }
+          foreach ($file in $files) {
+            & node --check $file.FullName
+          }
+          Write-Host "Verified $($files.Count) JavaScript files with node --check."
+
+  ruff-lint-gate:
+    name: Ruff Lightweight Gate (E/F/B diff-blocking + full report)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install CPython 3.12 and Ruff
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          uv python install 3.12
+          $lintVenv = Join-Path $env:RUNNER_TEMP "gw-ruff-venv"
+          uv venv $lintVenv --python 3.12
+          uv pip install --python (Join-Path $lintVenv "bin/python") "ruff>=0.8,<1.0"
+          "LINT_PY=$(Join-Path $lintVenv 'bin/python')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "LINT_RUFF=$(Join-Path $lintVenv 'bin/ruff')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # 理由：历史代码存在大量存量告警（尤其 88 列 E501 约 8600+ 条），禁止全仓 --fix；
+      # 因此保留 E/F/B（忽略 E501）全量统计报告以便渐进治理，仅阻断本次 diff 新增违规。
+      - name: Run Ruff E/F/B full report and diff-only gate
+        env:
+          PYTHONUTF8: "1"
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $candidates = @()
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:PR_BASE_SHA) {
+            $candidates += $env:PR_BASE_SHA
+          } elseif ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:PUSH_BEFORE_SHA -and $env:PUSH_BEFORE_SHA -ne ('0' * 40)) {
+            $candidates += $env:PUSH_BEFORE_SHA
+          }
+          if ($candidates -notcontains 'HEAD~1') {
+            $candidates += 'HEAD~1'
+          }
+          $baseRef = $null
+          foreach ($candidate in $candidates) {
+            try {
+              $null = git rev-parse --verify "$candidate^{commit}" 2>$null
+              $baseRef = $candidate
+              break
+            } catch {
+              continue
+            }
+          }
+          if ($baseRef) {
+            $diffFile = Join-Path $env:RUNNER_TEMP "ruff-diff.patch"
+            $range = if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $baseRef -eq $env:PR_BASE_SHA) { "$baseRef...HEAD" } else { "$baseRef..HEAD" }
+            git -c core.quotepath=false diff --unified=0 --output $diffFile $range -- '*.py'
+            & $env:LINT_PY -B scripts/ruff_diff_gate.py --ruff $env:LINT_RUFF --diff-file $diffFile
+          } else {
+            & $env:LINT_PY -B scripts/ruff_diff_gate.py --ruff $env:LINT_RUFF --no-diff
+          }

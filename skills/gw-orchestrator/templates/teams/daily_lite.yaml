@@ -1,0 +1,9 @@
+{
+  "name": "daily_lite",
+  "description": "日常独立任务。主代理按阶段推进，独立审查后核实宿主验证结果再收口；此预设不自动派发。",
+  "stages": [
+    {"role": "planner", "readonly": true, "parallel": false},
+    {"role": "executor", "readonly": false, "parallel": false},
+    {"role": "reviewer", "readonly": true, "parallel": false}
+  ]
+}

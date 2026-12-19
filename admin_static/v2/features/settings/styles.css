@@ -1,0 +1,190 @@
+/* Settings 配置中心工作台样式 */
+
+.gw-settings__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.gw-settings__tab {
+  padding: 6px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.gw-settings__tab:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.gw-settings__tab[aria-selected="true"] {
+  background: var(--bg-surface);
+  color: var(--accent-primary);
+  border-color: var(--border-default);
+  box-shadow: var(--shadow-sm);
+}
+
+.gw-settings__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--space-4);
+}
+
+.gw-settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: 10px var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.gw-settings__row:hover {
+  background: var(--bg-surface-alt);
+}
+
+.gw-settings__row.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  border-left: 3px solid var(--accent-primary);
+}
+
+.gw-card--hero .gw-settings__row {
+  background: var(--bg-surface);
+  border-color: var(--accent-border);
+}
+
+.gw-settings__row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.gw-settings__row-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.gw-settings__row-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.gw-settings__form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-alt);
+}
+
+.gw-settings__field--full {
+  grid-column: 1 / -1;
+}
+
+.gw-settings__alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+  font-size: 13px;
+}
+
+.gw-settings__alert--danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+.gw-settings__alert--ok {
+  background: var(--status-ok-bg);
+  color: var(--status-ok);
+}
+
+.gw-settings__inline-add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-3);
+  padding: var(--space-2);
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-alt);
+}
+
+.gw-settings__inline-path {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.gw-settings__inline-name {
+  flex: 0 1 150px;
+  width: 150px;
+}
+
+.gw-settings__empty {
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.gw-settings__dot-error {
+  color: var(--status-danger);
+}
+
+.gw-settings__dot-form,
+.gw-settings__dot-guard {
+  margin-top: var(--space-3);
+}
+
+.gw-settings__dot-guard[hidden] {
+  display: none;
+}
+
+.gw-settings__dot-save-field {
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+
+.gw-settings__web-fs-projects {
+  margin: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+ul.gw-settings__web-fs-projects {
+  padding-inline-start: 1.25rem;
+}

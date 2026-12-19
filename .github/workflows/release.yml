@@ -1,0 +1,391 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (e.g. 1.3.0) for dry-run / manual build"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  build-and-release-win-x64:
+    needs: regression
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    timeout-minutes: 60
+    name: Build & Attest Windows x64 Release Bundle
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Preserve raw LF line endings for gw_core byte fidelity
+        run: git config --global core.autocrlf false
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Resolve release version and tag
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF -clike "refs/tags/v*") {
+            $tag = $env:GITHUB_REF -replace '^refs/tags/', ''
+            $ver = $tag -replace '^v', ''
+          } else {
+            $ver = "$env:INPUT_VERSION".Trim() -replace '^v', ''
+            if (-not $ver) { throw "Release version is required." }
+            $tag = "v$ver"
+          }
+          if ($ver -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$') {
+            throw "Invalid semantic release version: $ver"
+          }
+          $cfgText = [IO.File]::ReadAllText((Join-Path $PWD "config.py"), [System.Text.Encoding]::UTF8)
+          $cfgMatch = [regex]::Match($cfgText, '(?m)^GATEWAY_VERSION\s*=\s*"([^"]+)"')
+          if (-not $cfgMatch.Success) {
+            throw "Could not find GATEWAY_VERSION in config.py"
+          }
+          $cfgVer = $cfgMatch.Groups[1].Value
+          if ($ver -cne $cfgVer) {
+            throw "Release version mismatch: tag/input=$ver, config.py GATEWAY_VERSION=$cfgVer"
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved release: version=$ver tag=$tag commit=$env:GITHUB_SHA"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.13.9"
+          enable-cache: true
+
+      - name: Install CPython 3.12 (x64)
+        run: uv python install 3.12
+
+      - name: Install Rust toolchain (x86_64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gw_core -> ${{ runner.temp }}/gw-cargo-target
+
+      - name: Prepare isolated build tooling environment
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $buildVenv = Join-Path $env:RUNNER_TEMP "gw-build-venv"
+          uv venv $buildVenv --python 3.12 --seed
+          uv pip install --python (Join-Path $buildVenv "Scripts\python.exe") "maturin>=1.7,<2.0"
+          "BUILD_VENV=$buildVenv" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BUILD_PY=$(Join-Path $buildVenv 'Scripts\python.exe')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BUILD_MATURIN=$(Join-Path $buildVenv 'Scripts\maturin.exe')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Export clean sanitized release tree from HEAD
+        env:
+          # 可选：在 GitHub Secrets 配置私有禁止词条（逗号/换行分隔），避免将内部词条写入公开仓库
+          GW_EXPORT_FORBIDDEN_TERMS: ${{ secrets.GW_EXPORT_FORBIDDEN_TERMS }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $exportDir = Join-Path $env:RUNNER_TEMP "gw-export-tree"
+          $distDir = Join-Path $env:RUNNER_TEMP "gw-release-dist"
+          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+          "EXPORT_DIR=$exportDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "DIST_DIR=$distDir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+          & $env:BUILD_PY -B scripts\export_release_tree.py `
+            --ref HEAD `
+            --output $exportDir `
+            --overwrite
+
+      - name: Build gw_core wheel on sanitized export tree (cp312-cp312-win_amd64, release, locked)
+        env:
+          # 将 Cargo target 目录放在导出树外部，防止污染待打包的发布目录
+          CARGO_TARGET_DIR: ${{ runner.temp }}\gw-cargo-target
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelhouse = Join-Path $env:EXPORT_DIR "wheelhouse"
+          New-Item -ItemType Directory -Force -Path $wheelhouse | Out-Null
+
+          # maturin only includes license files from the crate directory.
+          $exportLicense = Join-Path $env:EXPORT_DIR "LICENSE"
+          $crateLicense = Join-Path $env:EXPORT_DIR "gw_core\LICENSE"
+          $exportNotices = Join-Path $env:EXPORT_DIR "THIRD_PARTY_NOTICES"
+          $crateNotices = Join-Path $env:EXPORT_DIR "gw_core\LICENSE-THIRD-PARTY.txt"
+          [System.IO.File]::Copy($exportLicense, $crateLicense, $false)
+          try {
+            [System.IO.File]::Copy($exportNotices, $crateNotices, $false)
+            & $env:BUILD_MATURIN build `
+              --manifest-path (Join-Path $env:EXPORT_DIR "gw_core\Cargo.toml") `
+              --release `
+              --locked `
+              --interpreter $env:BUILD_PY `
+              --out $wheelhouse
+          } finally {
+            Remove-Item -LiteralPath $crateLicense,$crateNotices -Force -ErrorAction SilentlyContinue
+          }
+
+          $gwWheels = @(Get-ChildItem -LiteralPath $wheelhouse -Filter "gw_core-*-cp312-cp312-win_amd64.whl" -File)
+          if ($gwWheels.Count -ne 1) {
+            throw "Expected exactly 1 gw_core cp312-cp312-win_amd64 wheel, found $($gwWheels.Count)"
+          }
+          & $env:BUILD_PY -B -c 'import sys, zipfile; from pathlib import Path; wheel = zipfile.ZipFile(sys.argv[1]); entries = [name for name in wheel.namelist() if name.endswith(".dist-info/licenses/LICENSE")]; sys.exit(0 if len(entries) == 1 and wheel.read(entries[0]) == Path(sys.argv[2]).read_bytes() else "gw_core wheel LICENSE does not match the export LICENSE")' $gwWheels[0].FullName $exportLicense
+          & $env:BUILD_PY -B -c 'import sys, zipfile; from pathlib import Path; wheel = zipfile.ZipFile(sys.argv[1]); entries = [name for name in wheel.namelist() if name.endswith(".dist-info/licenses/LICENSE-THIRD-PARTY.txt")]; sys.exit(0 if len(entries) == 1 and wheel.read(entries[0]) == Path(sys.argv[2]).read_bytes() else "gw_core wheel static dependency notices do not match export")' $gwWheels[0].FullName $exportNotices
+          $distWheel = Join-Path $env:DIST_DIR $gwWheels[0].Name
+          Copy-Item -LiteralPath $gwWheels[0].FullName -Destination $distWheel
+          "WHEEL_PATH=$($distWheel -replace '\\', '/')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Populate offline Windows x64 wheelhouse
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelhouse = Join-Path $env:EXPORT_DIR "wheelhouse"
+          & $env:BUILD_PY -m pip download `
+            --only-binary=:all: `
+            --platform win_amd64 `
+            --python-version 3.12 `
+            --implementation cp `
+            --abi cp312 `
+            -r (Join-Path $env:EXPORT_DIR "requirements.txt") `
+            -d $wheelhouse
+
+      - name: Bundle uv.exe and tools/uv.exe.sha256 into export tree
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $toolsDir = Join-Path $env:EXPORT_DIR "tools"
+          New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+          $uvSrc = (Get-Command uv.exe).Source
+          $uvVersionLine = (& $uvSrc --version | Select-Object -First 1).Trim()
+          if ($uvVersionLine -notmatch '^uv 0\.13\.9(?:\s|$)') {
+            throw "Expected pinned uv 0.13.9, got: $uvVersionLine"
+          }
+          $uvDst = Join-Path $toolsDir "uv.exe"
+          Copy-Item -LiteralPath $uvSrc -Destination $uvDst -Force
+          $hash = (Get-FileHash -LiteralPath $uvDst -Algorithm SHA256).Hash.ToLowerInvariant()
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path $toolsDir "uv.exe.sha256"), "$hash  uv.exe`n", $utf8NoBom)
+
+      - name: Generate Win x64 hash lockfile and release-manifest.json
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          & $env:BUILD_PY -B (Join-Path $env:EXPORT_DIR "scripts\export_release_tree.py") `
+            --write-release-metadata $env:EXPORT_DIR `
+            --version "${{ steps.meta.outputs.version }}" `
+            --tag "${{ steps.meta.outputs.tag }}" `
+            --commit "$env:GITHUB_SHA" `
+            --json
+
+          $distManifest = Join-Path $env:DIST_DIR "release-manifest.json"
+          Copy-Item `
+            -LiteralPath (Join-Path $env:EXPORT_DIR "release-manifest.json") `
+            -Destination $distManifest
+          "MANIFEST_PATH=$($distManifest -replace '\\', '/')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Verify offline hash-locked install and native_build.py --check on exported tree
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $smokeVenv = Join-Path $env:EXPORT_DIR ".venv"
+          $bundledUv = Join-Path $env:EXPORT_DIR "tools\uv.exe"
+          try {
+            & $bundledUv venv $smokeVenv --python 3.12
+            & $bundledUv pip sync `
+              --python (Join-Path $smokeVenv "Scripts\python.exe") `
+              --require-hashes `
+              --offline `
+              --no-index `
+              --no-cache `
+              --only-binary :all: `
+              --find-links (Join-Path $env:EXPORT_DIR "wheelhouse") `
+              (Join-Path $env:EXPORT_DIR "requirements-win-amd64.lock.txt")
+
+            & (Join-Path $smokeVenv "Scripts\python.exe") -B (Join-Path $env:EXPORT_DIR "native_build.py") --check
+          } finally {
+            if (Test-Path -LiteralPath $smokeVenv) {
+              Remove-Item -LiteralPath $smokeVenv -Recurse -Force
+            }
+            Get-ChildItem -LiteralPath $env:EXPORT_DIR -Filter "__pycache__" -Directory -Recurse -ErrorAction SilentlyContinue |
+              Remove-Item -Recurse -Force
+          }
+
+      - name: Final bundle audit before zipping
+        env:
+          GW_EXPORT_FORBIDDEN_TERMS: ${{ secrets.GW_EXPORT_FORBIDDEN_TERMS }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          & $env:BUILD_PY -B scripts\export_release_tree.py `
+            --audit-only $env:EXPORT_DIR `
+            --allow-release-artifacts `
+            --json
+
+      - name: Package versioned release ZIP and SHA256SUMS.txt
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zipName = "gemini-gateway-${{ steps.meta.outputs.tag }}-win-x64.zip"
+          $zipPath = Join-Path $env:DIST_DIR $zipName
+          & $env:BUILD_PY -B scripts\export_release_tree.py `
+            --zip-dir $env:EXPORT_DIR `
+            --zip-output $zipPath `
+            --json
+
+          $sumsPath = Join-Path $env:DIST_DIR "SHA256SUMS.txt"
+          & $env:BUILD_PY -B scripts\export_release_tree.py `
+            --write-sha256sums $sumsPath `
+            --checksum-files $zipPath $env:MANIFEST_PATH $env:WHEEL_PATH `
+            --json
+
+          "ZIP_PATH=$($zipPath -replace '\\', '/')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SUMS_PATH=$($sumsPath -replace '\\', '/')" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # 注意：setup.ps1 会在 $env:LOCALAPPDATA 之外写入按随机安装 ID 命名的
+      # HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GeminiGateway-<id> 注册表项，
+      # 并在下方 finally 阶段通过 setup.ps1 -Uninstall 清理（同时校验 registry.json 已删除）。
+      # 因此本步骤仅适用于专用的临时 Windows CI Runner，切勿在运行正式网关的本机执行。
+      - name: Install and verify the final ZIP in an isolated Windows profile
+        timeout-minutes: 12
+        env:
+          # 无头 Windows CI Runner 无桌面浏览器会话，禁止 setup.ps1 -> autostart_launcher.py 触发 os.startfile
+          GW_NO_BROWSER: "1"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $smoke = Join-Path $env:RUNNER_TEMP ("gw-zip-" + [guid]::NewGuid().ToString('N'))
+          $env:LOCALAPPDATA = Join-Path $smoke 'local'
+          $project = Join-Path $smoke 'project'
+          $package = Join-Path $smoke 'package'
+          $marker = "GW_SMOKE_MARKER_" + [guid]::NewGuid().ToString('N')
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA,$project | Out-Null
+          Set-Content -LiteralPath (Join-Path $project 'sample.py') -Value "MARKER = '$marker'`ndef sample():`n    return 42" -Encoding utf8
+          Expand-Archive -LiteralPath $env:ZIP_PATH -DestinationPath $package
+          $setup = Join-Path $package 'setup.ps1'
+          $app = Join-Path $env:LOCALAPPDATA 'GeminiGateway\app'
+          $state = Join-Path $env:LOCALAPPDATA 'GeminiGateway\state'
+          $expectedProject = [IO.Path]::GetFullPath($project).TrimEnd('\')
+          $instancePid = $null
+          try {
+            # 对齐 Install.cmd:18，使用 Windows PowerShell 5.1 执行 setup.ps1（pwsh 7 缺少 [IO.Directory]::SetAccessControl）
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setup -ProjectDir $project -SkipFunnel
+            if ($LASTEXITCODE -ne 0) { throw "setup.ps1 install failed with exit code $LASTEXITCODE" }
+            foreach ($route in '/health','/gpt/health') {
+              $health = Invoke-RestMethod "http://127.0.0.1:8787$route" -NoProxy -TimeoutSec 10
+              if (!$health.ok -or $health.admin_port -ne 8788) { throw "Invalid health response on $route" }
+              $actualProject = if ($health.project_root) { [IO.Path]::GetFullPath([string]$health.project_root).TrimEnd('\') } else { '' }
+              if ($actualProject -ine $expectedProject) {
+                throw "Unexpected project_root on ${route}: expected '$expectedProject', got '$actualProject'"
+              }
+              if ($null -eq $instancePid) {
+                $instancePid = [int]$health.pid
+              } elseif ([int]$health.pid -ne $instancePid) {
+                throw "Mismatched gateway pid across channels: expected $instancePid, got $($health.pid)"
+              }
+            }
+            foreach ($channel in 'a','b') {
+              & "$app\.venv\Scripts\python.exe" -B "$app\verify_all.py" --base http://127.0.0.1:8787 --state-dir $state --channel $channel --expected-project $project --expected-file sample.py --expected-contains $marker
+              if ($LASTEXITCODE -ne 0) { throw "verify_all.py failed for channel $channel with exit code $LASTEXITCODE" }
+            }
+          } finally {
+            try {
+              if ((Test-Path -LiteralPath $app) -and (Test-Path -LiteralPath "$state\installation.json")) {
+                $installId = [string](Get-Content -LiteralPath "$state\installation.json" -Raw -Encoding UTF8 | ConvertFrom-Json).id
+                $uninstallKey = if ($installId) { "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GeminiGateway-$installId" } else { '' }
+                if ($null -eq $instancePid -and (Test-Path -LiteralPath "$state\instance.json")) {
+                  $instancePid = [int](Get-Content -LiteralPath "$state\instance.json" -Raw -Encoding UTF8 | ConvertFrom-Json).pid
+                }
+                # 保留生产 30s 防误停保护：卸载前有限超时轮询双通道，等待 mcp_busy_30s 与 update_busy 归零
+                $idleDeadline = [DateTime]::UtcNow.AddSeconds(45)
+                $channelsIdle = $false
+                while ([DateTime]::UtcNow -lt $idleDeadline) {
+                  $allIdle = $true
+                  $serverGone = $false
+                  foreach ($route in '/health','/gpt/health') {
+                    try {
+                      $h = Invoke-RestMethod "http://127.0.0.1:8787$route" -NoProxy -TimeoutSec 5
+                    } catch {
+                      $serverGone = $true
+                      break
+                    }
+                    $hasUpdateBusy = $null -ne $h.PSObject.Properties['update_busy']
+                    $updateIdle = if ($route -eq '/health' -or $hasUpdateBusy) { $h.update_busy -eq $false } else { $true }
+                    if ($h.mcp_busy_30s -ne $false -or $h.mcp_busy -ne $false -or $h.running_jobs_count -ne 0 -or -not $updateIdle) {
+                      $allIdle = $false
+                      break
+                    }
+                  }
+                  if ($serverGone -or $allIdle) {
+                    $channelsIdle = $true
+                    break
+                  }
+                  Start-Sleep -Seconds 1
+                }
+                if (-not $channelsIdle) {
+                  throw 'Timed out waiting 45s for /health and /gpt/health to become idle before uninstall'
+                }
+                '' | & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setup -Uninstall
+                if ($LASTEXITCODE -ne 0) { throw "setup.ps1 -Uninstall failed with exit code $LASTEXITCODE" }
+                if ($instancePid -and (Get-Process -Id $instancePid -ErrorAction SilentlyContinue)) {
+                  throw "Uninstall left gateway process PID $instancePid running"
+                }
+                if (Test-Path -LiteralPath $app) { throw 'Uninstall left the application in place' }
+                if ($uninstallKey -and (Test-Path -LiteralPath $uninstallKey)) {
+                  throw "Uninstall left HKCU uninstall registry key in place: $uninstallKey"
+                }
+                if (Test-Path -LiteralPath "$state\registry.json") { throw 'Uninstall left HKCU uninstall registry receipt in place' }
+              }
+            } finally {
+              if (Test-Path -LiteralPath $smoke) {
+                Remove-Item -LiteralPath $smoke -Recurse -Force -ErrorAction SilentlyContinue
+              }
+            }
+          }
+
+      - name: Attest build provenance (GitHub Artifact Attestations)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            ${{ env.ZIP_PATH }}
+            ${{ env.MANIFEST_PATH }}
+            ${{ env.SUMS_PATH }}
+            ${{ env.WHEEL_PATH }}
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-gateway-${{ steps.meta.outputs.tag }}-win-x64
+          path: |
+            ${{ env.ZIP_PATH }}
+            ${{ env.MANIFEST_PATH }}
+            ${{ env.SUMS_PATH }}
+            ${{ env.WHEEL_PATH }}
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (on tag push)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Gemini Gateway ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            ${{ env.ZIP_PATH }}
+            ${{ env.MANIFEST_PATH }}
+            ${{ env.SUMS_PATH }}
+            ${{ env.WHEEL_PATH }}

@@ -1,0 +1,439 @@
+/* Reusable UI Components */
+
+/* Buttons */
+.gw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  transition: background var(--transition-fast), border-color var(--transition-fast), opacity var(--transition-fast);
+}
+
+.gw-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-strong);
+}
+
+.gw-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.gw-btn--primary {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--text-inverse);
+}
+
+.gw-btn--primary:hover:not(:disabled) {
+  background: var(--accent-primary-hover);
+  border-color: var(--accent-primary-hover);
+}
+
+.gw-btn--danger {
+  background: var(--status-danger);
+  border-color: var(--status-danger);
+  color: var(--text-inverse);
+}
+
+.gw-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.gw-btn--sm {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+/* Badges & Status Pills */
+.gw-badge,
+.gw-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: var(--bg-surface-alt);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.gw-pill--ok {
+  background: var(--status-ok-bg);
+  color: var(--status-ok);
+  border-color: transparent;
+}
+
+.gw-pill--warn {
+  background: var(--status-warn-bg);
+  color: var(--status-warn);
+  border-color: transparent;
+}
+
+.gw-pill--danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+  border-color: transparent;
+}
+
+.gw-pill--info {
+  background: var(--status-info-bg);
+  color: var(--status-info);
+  border-color: transparent;
+}
+
+.gw-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Cards */
+.gw-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-sm);
+}
+
+.gw-card--hero {
+  border-color: var(--accent-border);
+  border-left: 4px solid var(--accent-primary);
+  background: var(--accent-soft);
+}
+
+.gw-workflow-header,
+.gw-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.gw-card__title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.gw-card--hero .gw-card__title {
+  color: var(--accent-dark);
+}
+
+/* Inputs & Selects */
+.gw-input,
+.gw-select {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  transition: border-color var(--transition-fast);
+}
+
+.gw-input:hover,
+.gw-select:hover {
+  border-color: var(--border-strong);
+}
+
+/* Switch */
+.gw-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.gw-switch__btn {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface-alt);
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.gw-switch__btn[aria-checked="true"] {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.gw-switch__btn--danger[aria-checked="true"] {
+  background: var(--status-danger);
+  border-color: var(--status-danger);
+}
+
+.gw-switch__thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--transition-fast);
+}
+
+.gw-switch__btn[aria-checked="true"] .gw-switch__thumb {
+  transform: translateX(16px);
+}
+
+/* Toast Container */
+.gw-toast-region {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 380px;
+  pointer-events: none;
+}
+
+.gw-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+}
+
+.gw-toast--info { border-left: 4px solid var(--status-info); }
+.gw-toast--success { border-left: 4px solid var(--status-ok); }
+.gw-toast--warn { border-left: 4px solid var(--status-warn); }
+.gw-toast--error { border-left: 4px solid var(--status-danger); }
+
+.gw-toast__msg {
+  font-size: 13px;
+  word-break: break-word;
+}
+
+/* Native <dialog> Modal */
+.gw-dialog {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  padding: 0;
+  max-width: min(560px, calc(100vw - 32px));
+  width: 100%;
+  z-index: var(--z-modal);
+}
+
+.gw-dialog::backdrop {
+  background: var(--bg-backdrop);
+  backdrop-filter: blur(4px);
+}
+
+.gw-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.gw-dialog__title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.gw-dialog__body {
+  padding: var(--space-4);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.gw-dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+}
+
+.gw-dialog__preview {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Command Palette */
+.gw-palette-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-palette);
+  background: var(--bg-backdrop);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+}
+
+.gw-palette {
+  width: min(600px, calc(100vw - 24px));
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.gw-palette__input-wrap {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.gw-palette__list {
+  max-height: 340px;
+  overflow-y: auto;
+  padding: var(--space-2);
+}
+
+.gw-palette__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  text-align: left;
+  color: var(--text-primary);
+}
+
+.gw-palette__item[aria-selected="true"],
+.gw-palette__item:hover {
+  background: var(--accent-soft);
+}
+
+.gw-mon-proc-meta,
+.gw-palette__meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.gw-palette__empty {
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* 工作台共用的布局、控件和空状态；各模块只保留自己的差异。 */
+.gw-diff-files,
+.gw-dispatch-form,
+.gw-view-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.gw-tasks-topbar__left,
+.gw-tasks-topbar__actions,
+.gw-workflow-title-group,
+.gw-workflow-actions,
+.gw-log-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.gw-mon-proc-title-group,
+.gw-mon-logs-title-group,
+.gw-mon-tail-meta,
+.gw-mon-proc-controls,
+.gw-mon-logs-toolbar,
+.gw-mon-tail-actions,
+.gw-mon-proc-actions,
+.gw-settings__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.gw-settings__list,
+.gw-workflow-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.gw-mon-empty {
+  padding: var(--space-4);
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.gw-mon-view,
+.gw-mon-main-grid,
+.gw-settings,
+.gw-settings__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.gw-settings__tabs,
+.gw-tasks-filters,
+.gw-diff-changed-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gw-settings__field,
+.gw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gw-settings__label,
+.gw-field__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}

@@ -1,0 +1,24 @@
+{
+  "roles": {
+    "macro_planner": {
+      "adapter": "auto",
+      "reference": "skills/gw-orchestrator/references/macro_planner.md",
+      "description": "核对基线和依赖，按互斥写域划分执行波次与验收节点。"
+    },
+    "planner": {
+      "adapter": "auto",
+      "reference": "skills/gw-orchestrator/references/planner.md",
+      "description": "只读核实范围，为每项任务列出唯一写入负责人、验收方法和交付标准。"
+    },
+    "executor": {
+      "adapter": "auto",
+      "reference": "skills/gw-orchestrator/references/executor.md",
+      "description": "按本次授权文件清单实施，提交实际变更与验证证据，不代做 Git 提交。"
+    },
+    "reviewer": {
+      "adapter": "auto",
+      "reference": "skills/gw-orchestrator/references/reviewer.md",
+      "description": "以独立上下文只读核查实际改动、遗漏与过度设计；宿主验证失败即不通过。"
+    }
+  }
+}

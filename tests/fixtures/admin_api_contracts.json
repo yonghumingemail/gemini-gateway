@@ -1,0 +1,1083 @@
+{
+  "_schema_version": "1.1",
+  "_description": "gemini-gateway /admin 前后端协议契约单源夹具：同时驱动后端 TestClient 键集合校验与前端 Node VM 行为测试。",
+  "error_envelope": {
+    "required_keys": ["ok", "code", "error"],
+    "codes": [
+      "SESSION_EXPIRED",
+      "ORIGIN_HEADER_MISSING",
+      "ORIGIN_NOT_ALLOWED",
+      "CSRF_HEADER_MISSING",
+      "INVALID_JSON",
+      "INVALID_ARGUMENT",
+      "NOT_FOUND",
+      "CONFLICT",
+      "FORBIDDEN",
+      "PATH_OUT_OF_SCOPE",
+      "EXEC_NOT_ARMED",
+      "WRITE_DISABLED",
+      "INTERNAL_ERROR"
+    ],
+    "sample": {
+      "ok": false,
+      "code": "INVALID_ARGUMENT",
+      "error": "参数校验失败"
+    }
+  },
+  "endpoints": {
+    "/admin/live_state": {
+      "method": "GET",
+      "required_keys": [
+        "ok",
+        "current_project",
+        "project_root",
+        "default_project",
+        "projects",
+        "project_paths",
+        "writable_projects",
+        "allow_write",
+        "exec_armed",
+        "exec_remaining_s",
+        "job_timeout_max_s",
+        "job_timeout_min_s",
+        "job_timeout_hard_max_s",
+        "running_jobs",
+        "recent_backups",
+        "last_terminal_task",
+        "recent_terminal_tasks",
+        "runtime",
+        "code_stale",
+        "restart_pending",
+        "gateway_version",
+        "git_sha"
+      ],
+      "runtime_required_keys": [
+        "pid",
+        "started_at",
+        "uptime_s",
+        "public_url",
+        "orphaned_on_boot_count",
+        "funnel_ok"
+      ],
+      "sample": {
+        "ok": true,
+        "current_project": "demo-app",
+        "project_root": "C:\\Work\\demo-app",
+        "default_project": "C:\\Work\\demo-app",
+        "projects": ["demo-app", "readonly-lib"],
+        "project_paths": {
+          "demo-app": "C:\\Work\\demo-app",
+          "readonly-lib": "C:\\Work\\readonly-lib"
+        },
+        "writable_projects": ["demo-app"],
+        "allow_write": true,
+        "exec_armed": true,
+        "exec_remaining_s": 0,
+        "job_timeout_max_s": 7200,
+        "job_timeout_min_s": 60,
+        "job_timeout_hard_max_s": 7200,
+        "running_jobs": [],
+        "recent_backups": [],
+        "last_terminal_task": null,
+        "recent_terminal_tasks": [],
+        "runtime": {
+          "pid": 12345,
+          "started_at": "2026-12-05T09:00:00+08:00",
+          "uptime_s": 420,
+          "public_url": "https://example.ts.net",
+          "orphaned_on_boot_count": 0,
+          "funnel_ok": true
+        },
+        "code_stale": false,
+        "restart_pending": false,
+        "gateway_version": "3.2.0",
+        "git_sha": "abc1234"
+      }
+    },
+    "/admin/api/cli_presets/discover": {
+      "method": "GET",
+      "required_keys": ["ok", "discovered", "presets"],
+      "discovered_item_required_keys": [
+        "cli_id",
+        "label",
+        "found",
+        "exe"
+      ],
+      "sample": {
+        "ok": true,
+        "discovered": [
+          {
+            "cli_id": "aider",
+            "label": "Aider CLI",
+            "found": true,
+            "exe": "C:\\example\\Users\\demo\\bin\\aider.cmd",
+            "args": ["--message-file"],
+            "prompt_mode": "file_arg",
+            "timeout_s": 900,
+            "description": "Aider CLI"
+          },
+          {
+            "cli_id": "claude",
+            "label": "Claude Code CLI",
+            "found": true,
+            "exe": "C:\\example\\npm\\claude.cmd",
+            "args": ["-p"],
+            "prompt_mode": "stdin",
+            "timeout_s": 900,
+            "description": "Claude Code"
+          }
+        ],
+        "presets": {
+          "bridge_round": {
+            "exe": "C:\\example\\Python312\\python.exe",
+            "args": ["C:\\example\\Users\\My User\\tools\\bridge_round.py", "--mode", "fast"],
+            "prompt_mode": "stdin",
+            "timeout_s": 900,
+            "default_model": "demo-pro",
+            "description": "bridge preset",
+            "env_allowlist": ["BRIDGE_TOKEN", "OPENAI_API_KEY"]
+          }
+        }
+      }
+    },
+    "/admin/api/cli_presets/models": {
+      "method": "GET",
+      "required_keys": [
+        "ok",
+        "supports_model",
+        "models",
+        "default_model",
+        "source",
+        "probing"
+      ],
+      "model_item_required_keys": ["id", "label"],
+      "sample": {
+        "ok": true,
+        "supports_model": true,
+        "models": [
+          { "id": "demo-pro", "label": "Demo Pro" },
+          { "id": "demo-lite", "label": "Demo Lite" }
+        ],
+        "default_model": "demo-pro",
+        "source": "live",
+        "probing": false
+      }
+    },
+    "/admin/api/tasks/<id>/log": {
+      "method": "GET",
+      "_note": "全量拉取（不带 offset 或 offset=0）返回 required_keys（含 prompt）；增量拉取（offset>0 或带 end_offset）遵循 incremental_required_keys 并刻意省略 prompt/prompt_chars/prompt_truncated，以免覆盖前端已渲染的 Prompt。",
+      "required_keys": [
+        "ok",
+        "task_id",
+        "state",
+        "truncated",
+        "log",
+        "prompt",
+        "prompt_chars",
+        "prompt_truncated"
+      ],
+      "incremental_required_keys": [
+        "ok",
+        "task_id",
+        "state",
+        "truncated",
+        "start_offset",
+        "next_offset",
+        "total_bytes",
+        "eof",
+        "log"
+      ],
+      "incremental_omitted_keys": [
+        "prompt",
+        "prompt_chars",
+        "prompt_truncated"
+      ],
+      "sample": {
+        "ok": true,
+        "task_id": "task_demo_001",
+        "state": "completed",
+        "truncated": false,
+        "log": "INFO boot ok\nERROR sample failure line\n",
+        "prompt": "# Demo Task\nRun unit tests.\n",
+        "prompt_chars": 28,
+        "prompt_truncated": false
+      },
+      "incremental_sample": {
+        "ok": true,
+        "task_id": "task_demo_001",
+        "state": "running",
+        "truncated": false,
+        "offset": 128,
+        "start_offset": 128,
+        "next_offset": 192,
+        "total_bytes": 192,
+        "eof": false,
+        "reset": false,
+        "log": "INFO incremental line\n"
+      }
+    },
+    "/admin/api/monitor/processes": {
+      "method": "GET",
+      "required_keys": [
+        "ok",
+        "channel",
+        "auto_kill_anomalies",
+        "summary",
+        "processes"
+      ],
+      "summary_required_keys": [
+        "running",
+        "anomaly",
+        "warning",
+        "healthy",
+        "recent_anomaly_finished",
+        "by_category"
+      ],
+      "process_item_required_keys": [
+        "job_id",
+        "channel",
+        "kind",
+        "category",
+        "profile",
+        "project",
+        "model",
+        "command",
+        "state",
+        "health_status",
+        "anomalies"
+      ],
+      "sample": {
+        "ok": true,
+        "channel": "gemini",
+        "auto_kill_anomalies": false,
+        "summary": {
+          "running": 1,
+          "anomaly": 0,
+          "warning": 0,
+          "healthy": 1,
+          "recent_anomaly_finished": 0,
+          "by_category": {
+            "agent_task": 1,
+            "verify": 0,
+            "command": 0
+          }
+        },
+        "processes": [
+          {
+            "job_id": "task_mon_001",
+            "channel": "gemini",
+            "kind": "agent_task",
+            "category": "agent_task",
+            "profile": "aider",
+            "project": "demo-app",
+            "model": "demo-pro",
+            "command": "[agent:aider] aider.cmd",
+            "state": "running",
+            "pid": 23456,
+            "pids": [23456],
+            "active_processes": 1,
+            "exit_code": null,
+            "duration_ms": 1200,
+            "idle_seconds": 0.4,
+            "created_at": 1765000000.0,
+            "finished_at": null,
+            "kill_reason": null,
+            "job_max_s": 900,
+            "output_bytes": 512,
+            "output_bytes_per_s": 128.0,
+            "cpu_pct": 12.5,
+            "io_bytes_per_s": 0.0,
+            "phase": "running",
+            "repeat_line_streak": 0,
+            "silent_working": false,
+            "health_status": "healthy",
+            "anomalies": [],
+            "task_id": "task_mon_001",
+            "task_title": "Demo Agent Task",
+            "preset": "aider",
+            "wave_id": "wave_01",
+            "source": "admin",
+            "task_state": "running"
+          }
+        ]
+      }
+    },
+    "/admin/api/tasks/<id>/workflow": {
+      "method": "GET",
+      "required_keys": [
+        "ok",
+        "task_id",
+        "preset",
+        "model",
+        "state",
+        "project",
+        "channel",
+        "title",
+        "is_stream_json",
+        "live_activity",
+        "metrics",
+        "steps"
+      ],
+      "live_activity_required_keys": [
+        "phase",
+        "label",
+        "tool_name",
+        "elapsed_s",
+        "active_subagents"
+      ],
+      "metrics_required_keys": [
+        "tps",
+        "tps_reason",
+        "avg_tps",
+        "avg_tps_samples",
+        "ttft_s",
+        "avg_ttft_s",
+        "cache_hit_pct",
+        "session_cache_hit_pct",
+        "input_tokens",
+        "cache_read_tokens",
+        "output_tokens",
+        "thinking_tokens",
+        "total_tokens",
+        "step_cost_usd",
+        "session_cost_usd",
+        "cost_known",
+        "duration_s",
+        "step_count",
+        "tool_count",
+        "tool_error_count",
+        "subagent_count",
+        "tps_series"
+      ],
+      "step_item_required_keys": [
+        "step_index",
+        "step_key",
+        "kind",
+        "state",
+        "title",
+        "model",
+        "tool_name",
+        "params",
+        "params_summary",
+        "output",
+        "subagents",
+        "text",
+        "duration_s",
+        "ttft_s",
+        "tps",
+        "input_tokens",
+        "cache_read_tokens",
+        "output_tokens",
+        "thinking_tokens",
+        "cache_hit_pct",
+        "cost_usd",
+        "anomaly_kind",
+        "ts"
+      ],
+      "sample": {
+        "ok": true,
+        "task_id": "task_wf_001",
+        "preset": "aider",
+        "model": "gemini-2.5-pro",
+        "state": "running",
+        "project": "gemini-gateway",
+        "channel": "chatgpt",
+        "title": "Demo Workflow Task",
+        "is_stream_json": true,
+        "live_activity": {
+          "phase": "tool",
+          "label": "工具调用 read_file · 12s",
+          "tool_name": "read_file",
+          "elapsed_s": 12.0,
+          "active_subagents": []
+        },
+        "metrics": {
+          "tps": 48.5,
+          "tps_reason": "",
+          "avg_tps": 41.2,
+          "avg_tps_samples": 3,
+          "ttft_s": 0.85,
+          "avg_ttft_s": 0.85,
+          "cache_hit_pct": 76.4,
+          "session_cache_hit_pct": 76.4,
+          "input_tokens": 20000,
+          "cache_read_tokens": 80000,
+          "output_tokens": 10000,
+          "thinking_tokens": 15000,
+          "total_tokens": 125000,
+          "step_cost_usd": 0.015,
+          "session_cost_usd": 0.042,
+          "cost_known": true,
+          "duration_s": 34.5,
+          "step_count": 5,
+          "tool_count": 1,
+          "tool_error_count": 1,
+          "subagent_count": 1,
+          "tps_series": [32.0, 44.5, 48.5]
+        },
+        "steps": [
+          {
+            "step_index": 1,
+            "step_key": "s1",
+            "kind": "init",
+            "state": "DONE",
+            "title": "会话初始化 · gemini-2.5-pro",
+            "model": "gemini-2.5-pro",
+            "tool_name": "",
+            "params": null,
+            "params_summary": "",
+            "output": "",
+            "subagents": [],
+            "text": "",
+            "duration_s": 0.1,
+            "ttft_s": null,
+            "tps": null,
+            "input_tokens": 0,
+            "cache_read_tokens": 0,
+            "output_tokens": 0,
+            "thinking_tokens": 0,
+            "cache_hit_pct": null,
+            "cost_usd": null,
+            "anomaly_kind": "",
+            "ts": 1765000001.0
+          },
+          {
+            "step_index": 2,
+            "step_key": "s2",
+            "kind": "agent",
+            "state": "DONE",
+            "title": "Agent 回复",
+            "model": "gemini-2.5-pro",
+            "tool_name": "",
+            "params": null,
+            "params_summary": "",
+            "output": "",
+            "subagents": [],
+            "text": "正在分析架构与调用链。",
+            "duration_s": 4.2,
+            "ttft_s": 0.85,
+            "tps": 48.5,
+            "input_tokens": 10000,
+            "cache_read_tokens": 50000,
+            "output_tokens": 5000,
+            "thinking_tokens": 8000,
+            "cache_hit_pct": 82.0,
+            "cost_usd": 0.015,
+            "anomaly_kind": "",
+            "ts": 1765000005.2
+          },
+          {
+            "step_index": 3,
+            "step_key": "s3",
+            "kind": "tool",
+            "state": "ERROR",
+            "title": "工具调用 · read_file",
+            "model": "gemini-2.5-pro",
+            "tool_name": "read_file",
+            "params": { "rel_path": "admin_static/tasks.js", "start_line": 1 },
+            "params_summary": "rel_path=admin_static/tasks.js",
+            "output": "ERROR: permission denied",
+            "subagents": [],
+            "text": "",
+            "duration_s": 12.6,
+            "ttft_s": null,
+            "tps": null,
+            "input_tokens": 5000,
+            "cache_read_tokens": 1100,
+            "output_tokens": 1000,
+            "thinking_tokens": 0,
+            "cache_hit_pct": 18.0,
+            "cost_usd": 0.012,
+            "anomaly_kind": "tool_error",
+            "ts": 1765000017.8
+          },
+          {
+            "step_index": 4,
+            "step_key": "s4",
+            "kind": "subagent",
+            "state": "DONE",
+            "title": "子代理派发 · reviewer",
+            "model": "gemini-2.5-pro",
+            "tool_name": "",
+            "params": null,
+            "params_summary": "",
+            "output": "审查通过，无阻断项",
+            "subagents": [
+              {
+                "id": "sub_1",
+                "name": "reviewer",
+                "state": "DONE",
+                "model": "gemini-2.5-pro",
+                "task": "请审查前端状态机与竞态守卫",
+                "output": "审查通过，无阻断项",
+                "duration_s": 6.4
+              }
+            ],
+            "text": "",
+            "duration_s": 6.4,
+            "ttft_s": null,
+            "tps": null,
+            "input_tokens": 3000,
+            "cache_read_tokens": 19000,
+            "output_tokens": 2000,
+            "thinking_tokens": 4000,
+            "cache_hit_pct": 86.4,
+            "cost_usd": 0.01,
+            "anomaly_kind": "",
+            "ts": 1765000024.2
+          },
+          {
+            "step_index": 5,
+            "step_key": "s5",
+            "kind": "result",
+            "state": "DONE",
+            "title": "执行完成",
+            "model": "gemini-2.5-pro",
+            "tool_name": "",
+            "params": null,
+            "params_summary": "",
+            "output": "",
+            "subagents": [],
+            "text": "全部子步骤已完成。",
+            "duration_s": 1.1,
+            "ttft_s": null,
+            "tps": null,
+            "input_tokens": 2000,
+            "cache_read_tokens": 9900,
+            "output_tokens": 2000,
+            "thinking_tokens": 3000,
+            "cache_hit_pct": 83.2,
+            "cost_usd": 0.005,
+            "anomaly_kind": "",
+            "ts": 1765000025.3
+          }
+        ]
+      }
+    }
+  },
+  "events": {
+    "agent_task_terminal": {
+      "required_keys": [
+        "task_id",
+        "channel",
+        "project",
+        "state",
+        "has_handoff",
+        "exit_code",
+        "verify_status",
+        "head_changed",
+        "changed_count",
+        "changed_files",
+        "scope_violations",
+        "redline_hits",
+        "diff_stat",
+        "structured_summary",
+        "verify_summary",
+        "log_tail",
+        "error_code",
+        "error_summary"
+      ],
+      "error_summary_required_keys": [
+        "category",
+        "code",
+        "headline",
+        "idle_seconds",
+        "failed_command",
+        "last_steps",
+        "stderr_tail"
+      ],
+      "sample": {
+        "task_id": "task_err_001",
+        "channel": "gemini",
+        "project": "demo-app",
+        "state": "timed_out",
+        "has_handoff": false,
+        "exit_code": 124,
+        "verify_status": "skipped",
+        "head_changed": false,
+        "changed_count": 0,
+        "changed_files": [],
+        "scope_violations": [],
+        "redline_hits": [],
+        "diff_stat": "",
+        "structured_summary": null,
+        "verify_summary": "",
+        "log_tail": "Command timed out after 900s",
+        "error_code": "IDLE_STALL",
+        "error_summary": {
+          "category": "idle_stall",
+          "code": "IDLE_STALL",
+          "headline": "任务在 between_steps 阶段静默 300s （超过阈值 300s），已触发看门狗主动中止",
+          "idle_seconds": 300.0,
+          "failed_command": "pytest -q tests/",
+          "last_steps": [
+            {
+              "step_index": 1,
+              "kind": "tool",
+              "title": "run_command",
+              "state": "ACTIVE",
+              "meta": "pytest -q tests/"
+            }
+          ],
+          "stderr_tail": "KeyboardInterrupt: terminated by gateway idle watchdog"
+        }
+      }
+    }
+  },
+  "v2_planned_endpoints": {
+    "POST /admin/api/action": {
+      "method": "POST",
+      "request_required_keys": ["op"],
+      "allowed_ops": [
+        "switch", "set_default", "remove_project", "toggle_write", "toggle_project_write",
+        "toggle_exec", "exec_arm", "exec_disarm", "toggle_auto_kill_anomalies",
+        "set_auto_kill_anomalies", "set_job_timeout", "kill_all", "kill_job",
+        "restore_backup", "undo_last", "get_dot_wakeup", "set_dot_wakeup", "shutdown_if_idle"
+      ],
+      "sample_request": {"op": "kill_job", "channel": "gemini", "job_id": "task_mon_001"},
+      "required_keys": ["ok"],
+      "sample": {"ok": true, "job_id": "task_mon_001"}
+    },
+    "GET /admin/api/verify_profiles": {
+      "method": "GET",
+      "required_keys": ["ok", "profiles"],
+      "profile_item_required_keys": ["name", "command"],
+      "sample": {
+        "ok": true,
+        "profiles": [
+          {
+            "name": "unit_fast",
+            "command": ".venv\\Scripts\\python.exe -m unittest tests/test_architecture_guards.py"
+          }
+        ]
+      }
+    },
+    "POST /admin/api/verify_profiles": {
+      "method": "POST",
+      "request_required_keys": ["name", "command"],
+      "required_keys": ["ok", "profile"],
+      "sample_request": {
+        "name": "unit_fast",
+        "command": ".venv\\Scripts\\python.exe -m unittest tests/test_architecture_guards.py"
+      },
+      "sample": {
+        "ok": true,
+        "profile": {
+          "name": "unit_fast",
+          "command": ".venv\\Scripts\\python.exe -m unittest tests/test_architecture_guards.py"
+        }
+      }
+    },
+    "DELETE /admin/api/verify_profiles/{name}": {
+      "method": "DELETE",
+      "required_keys": ["ok", "deleted", "name"],
+      "sample": {
+        "ok": true,
+        "deleted": true,
+        "name": "unit_fast"
+      }
+    },
+    "POST /admin/api/verify_profiles/{name}/run": {
+      "method": "POST",
+      "required_keys": ["ok", "name", "job_id", "state"],
+      "sample": {
+        "ok": true,
+        "name": "unit_fast",
+        "job_id": "verify_20261212_001",
+        "state": "running"
+      }
+    },
+    "GET /admin/api/tasks/{task_id}/diff": {
+      "method": "GET",
+      "required_keys": ["ok", "task_id", "head_changed", "changed_files", "diff_stat", "diff"],
+      "sample": {
+        "ok": true,
+        "task_id": "task_demo_001",
+        "head_changed": false,
+        "changed_files": ["admin_static/common.js"],
+        "diff_stat": " admin_static/common.js | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)",
+        "diff": "diff --git a/admin_static/common.js b/admin_static/common.js\n--- a/admin_static/common.js\n+++ b/admin_static/common.js\n@@ -1,2 +1,2 @@\n-// old\n+// new\n"
+      }
+    },
+    "GET /admin/api/monitor/processes/{job_id}/tail": {
+      "method": "GET",
+      "required_keys": ["ok", "job_id", "state", "offset", "next_offset", "total_bytes", "eof", "lines"],
+      "sample": {
+        "ok": true,
+        "job_id": "task_mon_001",
+        "state": "running",
+        "offset": 0,
+        "next_offset": 128,
+        "total_bytes": 128,
+        "eof": false,
+        "lines": ["INFO boot ok", "INFO running step 1"]
+      }
+    },
+    "POST /admin/api/backups/undo-last/preview": {
+      "method": "POST",
+      "required_keys": ["ok", "target_id", "backup_id", "project", "target_path", "exists_on_disk", "diff_summary"],
+      "sample": {
+        "ok": true,
+        "target_id": "batch_sample",
+        "backup_id": "bak_20261212_001",
+        "project": "demo-app",
+        "target_path": "src/main.py",
+        "exists_on_disk": true,
+        "diff_summary": "1 file will be restored (+3/-1 lines)"
+      }
+    },
+    "POST /admin/api/backups/{id}/preview": {
+      "method": "POST",
+      "required_keys": ["ok", "backup_id", "project", "target_path", "exists_on_disk", "diff_summary"],
+      "sample": {
+        "ok": true,
+        "backup_id": "bak_20261212_001",
+        "project": "demo-app",
+        "target_path": "src/main.py",
+        "exists_on_disk": true,
+        "diff_summary": "1 file will be restored (+3/-1 lines)"
+      }
+    },
+    "GET /admin/api/web_fs_access": {
+      "method": "GET",
+      "required_keys": ["ok", "channel", "allow_write", "capabilities", "legacy_wildcard", "legacy_clients", "current_root", "current_registered", "connections", "invalid_connections", "projects", "writable_projects", "inherited_projects", "stale_projects", "project_write_cas", "migration_required", "migration_revision", "migration_changes"],
+      "sample": {
+        "ok": true,
+        "channel": "gemini",
+        "allow_write": true,
+        "capabilities": { "read": true, "write": true, "git": true, "command": false, "verify": false, "dispatch": false },
+        "legacy_wildcard": true,
+        "legacy_clients": 1,
+        "current_root": "C:/Demo/Parent",
+        "current_registered": true,
+        "invalid_connections": [],
+        "writable_projects": ["A"],
+        "inherited_projects": ["B"],
+        "stale_projects": [],
+        "project_write_cas": true,
+        "migration_required": false,
+        "migration_revision": "",
+        "migration_changes": [],
+        "connections": [
+          {
+            "connection_id": "11111111111111111111111111111111",
+            "client_id": "synthetic_client",
+            "client_name": "Synthetic Web",
+            "origin": "example.invalid",
+            "issued_at": 1765000000,
+            "configured": false,
+            "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "connection_id": "22222222222222222222222222222222",
+            "client_id": "synthetic_client",
+            "client_name": "Synthetic Web",
+            "origin": "example.invalid",
+            "issued_at": 1765000100,
+            "configured": false,
+            "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ],
+        "projects": [
+          { "name": "A", "root": "C:/Demo/Parent", "is_current": true, "legacy_writable": true, "capabilities": { "read": true, "write": true, "git": true, "command": false, "verify": false, "dispatch": false } },
+          { "name": "B", "root": "C:/Demo/Parent/Child", "is_current": false, "legacy_writable": true, "capabilities": { "read": true, "write": true, "git": true, "command": false, "verify": false, "dispatch": false } },
+          { "name": "C", "root": "C:/example/Demo/Separate", "is_current": false, "legacy_writable": true, "capabilities": { "read": true, "write": false, "git": true, "command": false, "verify": false, "dispatch": false } }
+        ]
+      }
+    },
+    "POST /admin/api/web_fs_access/migrate": {
+      "method": "POST",
+      "body_required_keys": ["revision"],
+      "sample_body": {
+        "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "GET /admin/api/workflows/check": {
+      "method": "GET",
+      "required_keys": ["ok", "workflows"],
+      "sample": {"ok": true, "workflows": []}
+    },
+    "GET /admin/api/workflows": {
+      "method": "GET",
+      "required_keys": ["ok", "workflows"],
+      "workflow_item_required_keys": [
+        "source",
+        "file",
+        "name",
+        "summary",
+        "effective",
+        "overrides",
+        "deletable",
+        "error_line",
+        "error"
+      ],
+      "sample": {
+        "ok": true,
+        "workflows": [
+          {
+            "source": "builtin",
+            "file": "dual-team.md",
+            "name": "dual-team",
+            "summary": "多方协作工程团队（不限参与方与数量，由用户指定执行工具）：主规划制定 → 多方受控并行执行（Pure Poller 接力） → 独立只读审查 → 判定循环或最终收口",
+            "effective": false,
+            "overrides": false,
+            "deletable": false,
+            "error_line": null,
+            "error": ""
+          },
+          {
+            "source": "user",
+            "file": "dual-override.md",
+            "name": "dual-team",
+            "summary": "主规划 → 自定义并行执行 → 独立审查 → 验收",
+            "effective": true,
+            "overrides": true,
+            "deletable": true,
+            "error_line": null,
+            "error": ""
+          },
+          {
+            "source": "user",
+            "file": "my-team.md",
+            "name": "my-team",
+            "summary": "主规划 → 并行只读盲审 → 独立复核 → 主对话裁决",
+            "effective": true,
+            "overrides": false,
+            "deletable": true,
+            "error_line": null,
+            "error": ""
+          },
+          {
+            "source": "user",
+            "file": "broken.md",
+            "name": "",
+            "summary": "",
+            "effective": false,
+            "overrides": false,
+            "deletable": true,
+            "error_line": 2,
+            "error": "name 格式无效"
+          }
+        ]
+      }
+    },
+    "POST /admin/api/workflows/delete": {
+      "method": "POST",
+      "body_required_keys": ["file"],
+      "sample_body": {"file": "my-team.md"},
+      "required_keys": ["ok", "deleted_file", "workflows"],
+      "workflow_item_required_keys": [
+        "source",
+        "file",
+        "name",
+        "summary",
+        "effective",
+        "overrides",
+        "deletable",
+        "error_line",
+        "error"
+      ],
+      "sample": {
+        "ok": true,
+        "deleted_file": "my-team.md",
+        "workflows": [
+          {
+            "source": "builtin",
+            "file": "dual-team.md",
+            "name": "dual-team",
+            "summary": "多方协作工程团队（不限参与方与数量，由用户指定执行工具）：主规划制定 → 多方受控并行执行（Pure Poller 接力） → 独立只读审查 → 判定循环或最终收口",
+            "effective": true,
+            "overrides": false,
+            "deletable": false,
+            "error_line": null,
+            "error": ""
+          }
+        ]
+      }
+    },
+    "POST /admin/api/workflows/open": {
+      "method": "POST",
+      "body_required_keys": ["source", "file"],
+      "sample_body": {"source": "builtin", "file": "dual-team.md"},
+      "required_keys": ["ok", "source", "file", "created_override"],
+      "optional_keys": ["workflows"],
+      "sample": {
+        "ok": true,
+        "source": "user",
+        "file": "dual-team.md",
+        "created_override": true,
+        "workflows": [
+          {
+            "source": "builtin",
+            "file": "dual-team.md",
+            "name": "dual-team",
+            "summary": "多方协作工程团队（不限参与方与数量，由用户指定执行工具）：主规划制定 → 多方受控并行执行（Pure Poller 接力） → 独立只读审查 → 判定循环或最终收口",
+            "effective": false,
+            "overrides": false,
+            "deletable": false,
+            "error_line": null,
+            "error": ""
+          },
+          {
+            "source": "user",
+            "file": "dual-team.md",
+            "name": "dual-team",
+            "summary": "多方协作工程团队（不限参与方与数量，由用户指定执行工具）：主规划制定 → 多方受控并行执行（Pure Poller 接力） → 独立只读审查 → 判定循环或最终收口",
+            "effective": true,
+            "overrides": true,
+            "deletable": true,
+            "error_line": null,
+            "error": ""
+          }
+        ]
+      }
+    },
+    "GET /admin/api/exec-audit": {
+      "method": "GET",
+      "required_keys": ["ok", "entries", "count", "has_more"],
+      "sample": {"ok": true, "entries": [], "count": 0, "has_more": false}
+    },
+    "GET /admin/api/wave-board": {
+      "method": "GET",
+      "required_keys": ["ok", "waves", "has_more"],
+      "sample": {"ok": true, "waves": [], "has_more": false}
+    },
+    "GET /admin/api/oauth/diagnostics": {
+      "method": "GET",
+      "required_keys": ["ok", "channels"],
+      "sample": {"ok": true, "channels": []}
+    },
+    "POST /admin/api/oauth/revoke-grant": {
+      "method": "POST",
+      "body_required_keys": ["channel", "client_id", "grant_id"],
+      "sample_body": {"channel": "gemini", "client_id": "synthetic_client", "grant_id": "11111111111111111111111111111111"},
+      "required_keys": ["ok", "channel", "client_id", "grant_id", "revoked_tokens"],
+      "sample": {"ok": true, "channel": "gemini", "client_id": "synthetic_client", "grant_id": "11111111111111111111111111111111", "revoked_tokens": 2}
+    },
+    "POST /admin/api/oauth/revoke-all/preview": {
+      "method": "POST",
+      "required_keys": ["ok", "channel", "client_count", "token_count", "clients"],
+      "sample": {
+        "ok": true,
+        "channel": "gemini",
+        "client_count": 2,
+        "token_count": 2,
+        "clients": [
+          { "client_id": "cli_demo_1", "client_name": "Gemini Web" }
+        ]
+      }
+    }
+  },
+  "sse_topics": {
+    "envelope_required_keys": ["v", "channel", "epoch", "seq", "ts", "topic", "op"],
+    "envelope_sample": {
+      "v": 1,
+      "channel": "gemini",
+      "epoch": 1,
+      "seq": 42,
+      "ts": 1765000000.0,
+      "topic": "live_state",
+      "op": "snapshot"
+    },
+    "topics": {
+      "live_state": {
+        "ops": ["snapshot", "patch"],
+        "payload_required_keys": ["current_project", "allow_write", "exec_armed"],
+        "sample": {
+          "v": 1,
+          "channel": "gemini",
+          "epoch": 1,
+          "seq": 1,
+          "ts": 1765000000.0,
+          "topic": "live_state",
+          "op": "snapshot",
+          "data": { "current_project": "demo-app", "allow_write": true, "exec_armed": false }
+        }
+      },
+      "tasks": {
+        "ops": ["snapshot", "upsert", "remove"],
+        "payload_required_keys": ["task_id", "state"],
+        "sample": {
+          "v": 1,
+          "channel": "gemini",
+          "epoch": 1,
+          "seq": 2,
+          "ts": 1765000001.0,
+          "topic": "tasks",
+          "op": "upsert",
+          "data": { "task_id": "task_demo_001", "state": "running" }
+        }
+      },
+      "processes": {
+        "ops": ["snapshot", "upsert", "remove"],
+        "payload_required_keys": ["job_id", "state", "health_status"],
+        "sample": {
+          "v": 1,
+          "channel": "gemini",
+          "epoch": 1,
+          "seq": 3,
+          "ts": 1765000002.0,
+          "topic": "processes",
+          "op": "upsert",
+          "data": { "job_id": "task_mon_001", "state": "running", "health_status": "healthy" }
+        }
+      },
+      "global_logs": {
+        "ops": ["append", "reset"],
+        "payload_required_keys": ["lines"],
+        "sample": {
+          "v": 1,
+          "channel": "gemini",
+          "epoch": 1,
+          "seq": 4,
+          "ts": 1765000003.0,
+          "topic": "global_logs",
+          "op": "append",
+          "data": { "lines": ["INFO gateway ready"] }
+        }
+      },
+      "projects": {
+        "ops": ["snapshot", "upsert", "remove"],
+        "payload_required_keys": ["projects", "current_project"],
+        "sample": {
+          "v": 1,
+          "channel": "gemini",
+          "epoch": 1,
+          "seq": 5,
+          "ts": 1765000004.0,
+          "topic": "projects",
+          "op": "snapshot",
+          "data": { "projects": ["demo-app"], "current_project": "demo-app" }
+        }
+      },
+      "backups": {
+        "ops": ["snapshot", "upsert", "remove"],
+        "payload_required_keys": ["recent_backups"],
+        "sample": {
+          "v": 1,
+          "channel": "gemini",
+          "epoch": 1,
+          "seq": 6,
+          "ts": 1765000005.0,
+          "topic": "backups",
+          "op": "snapshot",
+          "data": { "recent_backups": [] }
+        }
+      },
+      "verify_profiles_updated": {
+        "ops": ["upsert", "remove"],
+        "payload_required_keys": ["name"],
+        "sample": {
+          "v": 1,
+          "channel": "gemini",
+          "epoch": 1,
+          "seq": 7,
+          "ts": 1765000006.0,
+          "topic": "verify_profiles_updated",
+          "op": "upsert",
+          "data": { "name": "unit_fast" }
+        }
+      }
+    }
+  }
+}

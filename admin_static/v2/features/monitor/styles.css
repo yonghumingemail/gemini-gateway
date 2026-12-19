@@ -1,0 +1,208 @@
+/* Monitor 工作台样式 */
+
+.gw-mon-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.gw-mon-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+}
+
+.gw-mon-kpi__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.gw-mon-kpi__value {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.gw-mon-kpi__value--danger {
+  color: var(--status-danger);
+}
+
+.gw-mon-proc-header,
+.gw-mon-logs-header,
+.gw-mon-tail-header {
+  flex-wrap: wrap;
+}
+
+.gw-mon-proc-summary {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.gw-mon-logs-select {
+  width: auto;
+  min-width: 112px;
+}
+
+.gw-mon-logs-input {
+  width: 160px;
+}
+
+.gw-mon-logs-search {
+  width: 210px;
+}
+
+.gw-mon-table-wrap {
+  overflow-x: auto;
+}
+
+.gw-mon-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.gw-mon-table th,
+.gw-mon-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.gw-mon-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* 限制主列占比并允许超长命令路径断行，防止挤扁右侧三列 */
+.gw-mon-proc-cell-main,
+.gw-mon-proc-title,
+.gw-mon-proc-meta {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.gw-mon-proc-cell-main {
+  width: 48%;
+  min-width: 240px;
+  max-width: 520px;
+}
+
+.gw-mon-proc-title {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.gw-mon-proc-cell-status,
+.gw-mon-proc-metrics,
+.gw-mon-proc-cell-actions {
+  white-space: nowrap;
+}
+
+.gw-mon-proc-cell-status {
+  width: 140px;
+  min-width: 120px;
+}
+
+.gw-mon-proc-metrics {
+  width: 210px;
+  min-width: 190px;
+}
+
+.gw-mon-proc-cell-actions {
+  width: 1%;
+  min-width: 168px;
+}
+
+/* 覆盖 components.css 中共用的 flex-wrap: wrap，操作列按钮保持单行横排 */
+.gw-mon-proc-actions {
+  flex-wrap: nowrap;
+}
+
+.gw-mon-proc-anomalies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.gw-mon-badge--danger {
+  background: var(--status-danger-bg);
+  color: var(--status-danger);
+}
+
+.gw-mon-tail-viewport {
+  max-height: 300px;
+  overflow-y: auto;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gw-mon-tail-line {
+  padding: 1px 0;
+}
+
+.gw-mon-logs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+}
+
+.gw-mon-log-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: 3px var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+
+.gw-mon-log-row:hover {
+  background: var(--bg-surface-hover);
+}
+
+.gw-mon-log-ts,
+.gw-mon-log-mod {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.gw-mon-log-msg {
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.gw-mon-footer {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--space-3);
+}
+
+@media (max-width: 820px) {
+  .gw-mon-kpi-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .gw-mon-logs-input,
+  .gw-mon-logs-search {
+    width: 100%;
+  }
+}

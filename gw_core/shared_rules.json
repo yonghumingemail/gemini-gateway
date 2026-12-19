@@ -1,0 +1,68 @@
+{
+  "skip_dirs": [
+    ".agent_workspace",
+    ".bridge_logs",
+    ".codewhale",
+    ".git",
+    ".gradle",
+    ".idea",
+    ".mypy_cache",
+    ".next",
+    ".prompts",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".tox",
+    ".venv",
+    ".vs",
+    "__pycache__",
+    "bin",
+    "build",
+    "dist",
+    "library",
+    "logs",
+    "memorycaptures",
+    "node_modules",
+    "obj",
+    "target",
+    "temp",
+    "usersettings",
+    "vendor",
+    "venv"
+  ],
+  "sensitive_exact_names": [
+    ".credentials.json",
+    ".git-credentials",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    "auth.json",
+    "credentials.json",
+    "oauth_creds.json",
+    "refresh_tokens.json",
+    "review_bridge.token",
+    "tokens.json"
+  ],
+  "sensitive_prefixes": [
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "id_ed25519_sk",
+    "id_rsa"
+  ],
+  "sensitive_suffixes": [
+    ".jks",
+    ".key",
+    ".keystore",
+    ".p12",
+    ".p8",
+    ".pem",
+    ".pfx",
+    ".ppk"
+  ],
+  "sensitive_subpaths": [
+    ".aws/credentials",
+    ".docker/config.json",
+    ".git/config",
+    ".kube/config"
+  ]
+}
