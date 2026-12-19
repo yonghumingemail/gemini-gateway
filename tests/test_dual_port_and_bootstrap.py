@@ -299,6 +299,28 @@ class TestOneTimeTicket(unittest.TestCase):
             self.assertIsNone(self.state.redeem(old_ticket))
             self.assertFalse(self.state.is_valid_session(session))
 
+    def test_sessions_persist_across_restart_hashed_and_invalidate_on_password_change(self):
+        store = Path(self.enterContext(tempfile.TemporaryDirectory())) / "admin_sessions.json"
+        fp1 = config.session_token("password-one")
+        fp2 = config.session_token("password-two")
+        first = BootstrapState(19002, store_path=store, password_fingerprint=fp1)
+        session = first.new_session()
+        self.assertTrue(first.is_valid_session(session))
+        raw_disk = store.read_text(encoding="utf-8")
+        # 磁盘只落盘会话哈希，不得包含原始 session token 明文
+        self.assertNotIn(session, raw_disk)
+
+        # 模拟网关重启（新 BootstrapState / 新 boot_generation，同一口令指纹）
+        restarted = BootstrapState(19002, store_path=store, password_fingerprint=fp1)
+        self.assertNotEqual(restarted.boot_generation, first.boot_generation)
+        self.assertTrue(restarted.is_valid_session(session))
+
+        # 修改登录口令后重启，旧管理会话必须立即失效
+        changed_pw = BootstrapState(19002, store_path=store, password_fingerprint=fp2)
+        self.assertFalse(changed_pw.is_valid_session(session))
+        fresh = changed_pw.new_session()
+        self.assertTrue(changed_pw.is_valid_session(fresh))
+
 
 class TestDualPortRoutes(unittest.TestCase):
     PUBLIC = "https://node.example"

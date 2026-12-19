@@ -3049,7 +3049,11 @@ def build_app(
         admin_app = Starlette()
         admin_app.state = app.state
         app.state.admin_app = admin_app
-        bootstrap = BootstrapState(config.admin_port)
+        bootstrap = BootstrapState(
+            config.admin_port,
+            store_path=config.data_dir / "admin_sessions.json",
+            password_fingerprint=session_token(config.login_password),
+        )
         app.state.bootstrap = v3_runtime["bootstrap"] = bootstrap
 
     oauth_throttle = LoginThrottle()
